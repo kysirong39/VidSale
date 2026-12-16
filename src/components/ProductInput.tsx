@@ -23,6 +23,7 @@ import type {
   VoiceOption,
 } from "../types";
 import { AD_TEMPLATE_HOOKS, DEFAULT_SCANNED_PRODUCT, buildDefaultScenes } from "../data/mockData";
+import { buildClientScannedProduct, postApiJson } from "../utils/clientApi";
 import { ProductVisual } from "./VisualAsset";
 
 interface ProductInputProps {
@@ -106,14 +107,8 @@ export function ProductInput({
         return;
       }
 
-      // Smart All-in-One AI Scan: product info + verified crisp web images + ready 4-scene script + voice!
-      const res = await fetch("/api/scan-product", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: trimmedLink }),
-      });
-
-      const data = (await res.json()) as {
+      // Smart All-in-One AI Scan: calls backend when available, falls back seamlessly on GitHub Pages static hosting
+      type ScanApiPayload = {
         link?: string;
         name?: string;
         price?: string;
@@ -142,8 +137,23 @@ export function ProductInput({
         error?: string;
       };
 
-      if (!res.ok || !data.name) {
-        throw new Error(data.error || "Không thể quét thông tin từ đường dẫn này.");
+      const apiRes = await postApiJson<ScanApiPayload>("/api/scan-product", {
+        url: trimmedLink,
+      });
+
+      let data: ScanApiPayload;
+      if (apiRes.ok && apiRes.data.name) {
+        data = apiRes.data;
+      } else if (!apiRes.ok && apiRes.staticFallback) {
+        data = buildClientScannedProduct(trimmedLink);
+      } else {
+        const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
+        throw new Error(errMsg || "Không thể quét thông tin từ đường dẫn này.");
+      }
+
+      const resolvedName = (data.name || "").trim();
+      if (!resolvedName) {
+        throw new Error("Không thể quét thông tin từ đường dẫn này.");
       }
 
       const elapsed = Date.now() - startTime;
@@ -174,7 +184,7 @@ export function ProductInput({
       const scannedProduct: ProductInfo = {
         id: `scanned-${Date.now()}`,
         link: data.link || trimmedLink,
-        name: data.name,
+        name: resolvedName,
         price: data.price || "149.000đ",
         originalPrice: data.originalPrice || "",
         soldCount: data.soldCount || "1,5k",
@@ -238,14 +248,20 @@ export function ProductInput({
     setSearchingImages(true);
     setScanError(null);
     try {
-      const res = await fetch("/api/search-images", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: product.name.trim() }),
-      });
-      const data = (await res.json()) as { images?: string[]; error?: string };
-      if (!res.ok) throw new Error(data.error || "Không tìm thấy ảnh mới.");
-      const urls = data.images || [];
+      const apiRes = await postApiJson<{ images?: string[]; error?: string }>(
+        "/api/search-images",
+        { query: product.name.trim() }
+      );
+      if (!apiRes.ok) {
+        if (apiRes.staticFallback) {
+          setScanError(
+            "Chế độ web tĩnh trên GitHub Pages không chạy máy chủ tìm ảnh tự động. Hãy bấm 'Tải ảnh từ máy' để đưa ảnh sản phẩm thật của bạn vào video!"
+          );
+          return;
+        }
+        throw new Error(apiRes.error || "Không tìm thấy ảnh mới.");
+      }
+      const urls = apiRes.data.images || [];
       if (urls.length === 0) {
         setScanError("Không tìm thấy ảnh mới phù hợp từ Internet cho tên sản phẩm này. Bạn có thể tải ảnh thật từ máy.");
         return;

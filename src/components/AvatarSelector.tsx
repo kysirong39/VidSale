@@ -15,6 +15,7 @@ import type {
   ReadingSpeed,
   VoiceOption,
 } from "../types";
+import { postApiJson, speakWithBrowserSpeech } from "../utils/clientApi";
 import { AvatarVisual } from "./VisualAsset";
 
 interface AvatarSelectorProps {
@@ -71,9 +72,14 @@ export function AvatarSelector({
   };
 
   const handleTestVoice = async () => {
-    if (isPlayingSample && audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
+    if (isPlayingSample) {
+      if (audioRef.current) {
+        audioRef.current.pause();
+        audioRef.current.currentTime = 0;
+      }
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
       setIsPlayingSample(false);
       return;
     }
@@ -84,39 +90,46 @@ export function AvatarSelector({
       const selectedAvatar = avatars.find((a) => a.id === config.avatarId);
       const sampleText = `Xin chào, mình là ${selectedAvatar?.name || "VidSale"}. Hôm nay mình sẽ review nhanh một món đồ đang cực hot trên Shopee, bấm giỏ hàng góc trái để xem ưu đãi nhé!`;
 
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          text: sampleText,
-          voiceLabel: config.voice,
-          speed: config.speed,
-        }),
-      });
-
-      const data = (await res.json()) as {
+      const apiRes = await postApiJson<{
         audioBase64?: string;
         mimeType?: string;
         error?: string;
-      };
+      }>("/api/tts", {
+        text: sampleText,
+        voiceLabel: config.voice,
+        speed: config.speed,
+      });
 
-      if (!res.ok || !data.audioBase64) {
-        throw new Error(data.error || "Không thể phát giọng đọc mẫu từ máy chủ.");
+      if (apiRes.ok && apiRes.data.audioBase64) {
+        const audioUrl = `data:${apiRes.data.mimeType || "audio/mpeg"};base64,${apiRes.data.audioBase64}`;
+        const audio = new Audio(audioUrl);
+        audio.volume = 1;
+        audio.playbackRate =
+          config.speed === "fast" ? 1.16 : config.speed === "slow" ? 0.92 : 1.04;
+        audioRef.current = audio;
+        audio.onended = () => setIsPlayingSample(false);
+        audio.onerror = () => {
+          setIsPlayingSample(false);
+          setVoiceError("Trình duyệt không thể phát tệp âm thanh mẫu.");
+        };
+        setIsPlayingSample(true);
+        await audio.play();
+        return;
       }
 
-      const audioUrl = `data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`;
-      const audio = new Audio(audioUrl);
-      audio.volume = 1;
-      audio.playbackRate =
-        config.speed === "fast" ? 1.16 : config.speed === "slow" ? 0.92 : 1.04;
-      audioRef.current = audio;
-      audio.onended = () => setIsPlayingSample(false);
-      audio.onerror = () => {
-        setIsPlayingSample(false);
-        setVoiceError("Trình duyệt không thể phát tệp âm thanh mẫu.");
-      };
-      setIsPlayingSample(true);
-      await audio.play();
+      // Static host fallback (GitHub Pages): use browser Vietnamese Web Speech API
+      const spoken = speakWithBrowserSpeech(sampleText, config.voice, config.speed, {
+        onEnd: () => setIsPlayingSample(false),
+        onError: () => setIsPlayingSample(false),
+      });
+      if (spoken) {
+        setIsPlayingSample(true);
+      } else {
+        const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
+        throw new Error(
+          errMsg || "Trình duyệt chưa hỗ trợ giọng đọc trực tiếp."
+        );
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Lỗi nghe thử giọng đọc.";
       setVoiceError(message);

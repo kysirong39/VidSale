@@ -313,6 +313,18 @@ async function createServer() {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
 
+  // Allow cross-origin calls from GitHub Pages or custom frontends when VITE_API_BASE_URL is configured
+  app.use("/api", (req: Request, res: Response, next) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
   // Health check
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({ status: "ok" });

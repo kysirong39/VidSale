@@ -8,13 +8,20 @@ import type {
   ScriptScene,
 } from "../types";
 
-export const IMG_PANTS_MAIN = "/src/assets/images/product_wide_pants_main_1797350346370.jpg";
-export const IMG_PANTS_DETAIL = "/src/assets/images/product_wide_pants_detail_1797350353009.jpg";
-export const IMG_PANTS_STREET = "/src/assets/images/product_wide_pants_street_1797350355422.jpg";
+import imgPantsMain from "../assets/images/product_wide_pants_main_1797350346370.jpg";
+import imgPantsDetail from "../assets/images/product_wide_pants_detail_1797350353009.jpg";
+import imgPantsStreet from "../assets/images/product_wide_pants_street_1797350355422.jpg";
+import imgAvatarLinhAnh from "../assets/images/avatar_linh_anh_1797350356639.jpg";
+import imgAvatarMinhAnh from "../assets/images/avatar_minh_anh_1797350356677.jpg";
+import imgAvatarQuocBao from "../assets/images/avatar_quoc_bao_1797350357663.jpg";
 
-export const IMG_AVATAR_LINH_ANH = "/src/assets/images/avatar_linh_anh_1797350356639.jpg";
-export const IMG_AVATAR_MINH_ANH = "/src/assets/images/avatar_minh_anh_1797350356677.jpg";
-export const IMG_AVATAR_QUOC_BAO = "/src/assets/images/avatar_quoc_bao_1797350357663.jpg";
+export const IMG_PANTS_MAIN = imgPantsMain;
+export const IMG_PANTS_DETAIL = imgPantsDetail;
+export const IMG_PANTS_STREET = imgPantsStreet;
+
+export const IMG_AVATAR_LINH_ANH = imgAvatarLinhAnh;
+export const IMG_AVATAR_MINH_ANH = imgAvatarMinhAnh;
+export const IMG_AVATAR_QUOC_BAO = imgAvatarQuocBao;
 
 export const DEFAULT_SCANNED_PRODUCT: ProductInfo = {
   id: "prod-wide-pants-01",

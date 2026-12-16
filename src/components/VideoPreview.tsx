@@ -36,6 +36,7 @@ import {
   getActiveSubtitleState,
 } from "../utils/subtitleSync";
 import { exportAffiliateVideo } from "../utils/videoExporter";
+import { isLikelyStaticHost, postApiJson, speakWithBrowserSpeech } from "../utils/clientApi";
 import { AvatarVisual, ProductVisual } from "./VisualAsset";
 
 interface VideoPreviewProps {
@@ -187,24 +188,24 @@ export function VideoPreview({
       if (inflight) return inflight;
 
       const reqPromise = (async () => {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            voiceLabel: sceneVoice,
-            speed: readingSpeed,
-          }),
-        });
-        const data = (await res.json()) as {
+        const apiRes = await postApiJson<{
           audioBase64?: string;
           mimeType?: string;
           error?: string;
-        };
-        if (!res.ok || !data.audioBase64) {
-          throw new Error(data.error || "Không thể tạo giọng đọc AI cho cảnh này.");
+        }>("/api/tts", {
+          text,
+          voiceLabel: sceneVoice,
+          speed: readingSpeed,
+        });
+        if (!apiRes.ok || !apiRes.data.audioBase64) {
+          const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
+          throw new Error(
+            apiRes.staticFallback
+              ? "STATIC_HOST"
+              : errMsg || "Không thể tạo giọng đọc AI cho cảnh này."
+          );
         }
-        const dataUrl = `data:${data.mimeType || "audio/wav"};base64,${data.audioBase64}`;
+        const dataUrl = `data:${apiRes.data.mimeType || "audio/wav"};base64,${apiRes.data.audioBase64}`;
         audioCacheRef.current.set(cacheKey, dataUrl);
         return dataUrl;
       })();
@@ -289,24 +290,17 @@ export function VideoPreview({
       readingSpeed === "fast" ? 1.16 : readingSpeed === "slow" ? 0.92 : 1.04;
 
     const speakWithBrowserFallback = (text: string, durSec: number) => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window && text.trim()) {
-        try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(text);
-          utter.lang = "vi-VN";
-          utter.rate = playbackRate;
-          const voices = window.speechSynthesis.getVoices();
-          const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith("vi"));
-          if (viVoice) utter.voice = viVoice;
-          window.speechSynthesis.speak(utter);
-        } catch {
-          // ignore if speechSynthesis unavailable
-        }
-      }
+      speakWithBrowserSpeech(text, currentScene.voice || voice, readingSpeed);
       startSilentVisualTimer(durSec);
     };
 
     const runAudioScene = async () => {
+      if (isLikelyStaticHost()) {
+        setIsLoadingAudio(false);
+        speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 5);
+        return;
+      }
+
       try {
         setIsLoadingAudio(true);
         const audioUrl = await fetchSceneAudioUrl(currentScene);
@@ -368,8 +362,8 @@ export function VideoPreview({
         if (playTokenRef.current !== token) return;
         setIsLoadingAudio(false);
         const msg = err instanceof Error ? err.message : "";
-        // If browser blocked autoplay or network had an issue, still play visual + browser speech
-        if (msg && !msg.toLowerCase().includes("abort")) {
+        // Seamless browser speech fallback on static hosts or network issues
+        if (msg && msg !== "STATIC_HOST" && !msg.toLowerCase().includes("abort")) {
           setAudioError("Đang phát bằng giọng đọc dự phòng trên trình duyệt.");
         }
         speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 5);

@@ -11,6 +11,7 @@ import {
   computeSyncedSpeechProgress,
   getActiveSubtitleState,
 } from "./subtitleSync";
+import { postApiJson } from "./clientApi";
 
 export interface ExportVideoParams {
   product: ProductInfo;
@@ -100,21 +101,16 @@ async function fetchSceneAudioBuffer(
   let dataUrl = cachedAudioUrls?.get(cacheKey);
 
   if (!dataUrl) {
-    const res = await fetch("/api/tts", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        text,
-        voiceLabel: sceneVoice,
-        speed: readingSpeed,
-      }),
-    });
-    const data = (await res.json()) as {
+    const apiRes = await postApiJson<{
       audioBase64?: string;
       mimeType?: string;
-    };
-    if (!res.ok || !data.audioBase64) return null;
-    dataUrl = `data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`;
+    }>("/api/tts", {
+      text,
+      voiceLabel: sceneVoice,
+      speed: readingSpeed,
+    });
+    if (!apiRes.ok || !apiRes.data.audioBase64) return null;
+    dataUrl = `data:${apiRes.data.mimeType || "audio/mpeg"};base64,${apiRes.data.audioBase64}`;
     cachedAudioUrls?.set(cacheKey, dataUrl);
   }
 
@@ -232,6 +228,14 @@ export async function exportAffiliateVideo({
   }
 
   const audioDest = audioCtx.createMediaStreamDestination();
+  // Keep a silent keep-alive oscillator connected so MediaRecorder always has a valid audio clock even on static hosting
+  const keepAliveOsc = audioCtx.createOscillator();
+  const keepAliveGain = audioCtx.createGain();
+  keepAliveGain.gain.value = 0;
+  keepAliveOsc.connect(keepAliveGain);
+  keepAliveGain.connect(audioDest);
+  keepAliveOsc.start();
+
   const canvasStream = canvas.captureStream(30);
   const combinedStream = new MediaStream([
     ...canvasStream.getVideoTracks(),
@@ -552,6 +556,11 @@ export async function exportAffiliateVideo({
   }
 
   onProgress?.(98, "Đang đóng gói tệp video...");
+  try {
+    keepAliveOsc.stop();
+  } catch {
+    // ignore
+  }
   recorder.stop();
   await recorderStopped;
   await audioCtx.close().catch(() => {});

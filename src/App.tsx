@@ -23,6 +23,7 @@ import {
   INITIAL_SAVED_VIDEOS,
   buildDefaultScenes,
 } from "./data/mockData";
+import { buildClientGeneratedScript, postApiJson } from "./utils/clientApi";
 import { Header } from "./components/Header";
 import { ProductInput } from "./components/ProductInput";
 import { StyleSelector } from "./components/StyleSelector";
@@ -400,27 +401,7 @@ export default function App() {
     }, 3200);
 
     try {
-      const response = await fetch("/api/generate-script", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          productName: prod.name,
-          price: prod.price,
-          originalPrice: prod.originalPrice,
-          soldCount: prod.soldCount,
-          rating: prod.rating,
-          reviewCount: prod.reviewCount,
-          description: prod.description,
-          benefits: prod.benefits,
-          style: styleConfig.style,
-          duration: styleConfig.duration,
-          tone: styleConfig.tone,
-          avatarName: activeAvatar.name,
-          voiceLabel: avatarConfig.voice,
-        }),
-      });
-
-      const data = (await response.json()) as {
+      type GenerateApiPayload = {
         scenes?: Array<{
           label: string;
           timeRange: string;
@@ -432,13 +413,54 @@ export default function App() {
         error?: string;
       };
 
-      if (!response.ok || !data.scenes || data.scenes.length === 0) {
-        throw new Error(data.error || "Không nhận được kịch bản từ Gemini API.");
+      const apiRes = await postApiJson<GenerateApiPayload>("/api/generate-script", {
+        productName: prod.name,
+        price: prod.price,
+        originalPrice: prod.originalPrice,
+        soldCount: prod.soldCount,
+        rating: prod.rating,
+        reviewCount: prod.reviewCount,
+        description: prod.description,
+        benefits: prod.benefits,
+        style: styleConfig.style,
+        duration: styleConfig.duration,
+        tone: styleConfig.tone,
+        avatarName: activeAvatar.name,
+        voiceLabel: avatarConfig.voice,
+      });
+
+      let data: GenerateApiPayload;
+      if (apiRes.ok && apiRes.data.scenes && apiRes.data.scenes.length > 0) {
+        data = apiRes.data;
+      } else if (!apiRes.ok && apiRes.staticFallback) {
+        data = buildClientGeneratedScript({
+          productName: prod.name,
+          price: prod.price,
+          originalPrice: prod.originalPrice,
+          soldCount: prod.soldCount,
+          rating: prod.rating,
+          benefits: prod.benefits,
+          style: styleConfig.style,
+          duration: styleConfig.duration,
+          tone: styleConfig.tone,
+          variationSeed: generationVersion,
+        });
+      } else {
+        const errMsg = !apiRes.ok
+          ? apiRes.error
+          : apiRes.data.error;
+        throw new Error(errMsg || "Không nhận được kịch bản từ máy chủ AI.");
       }
 
-      // Ensure the user enjoys the full smooth 5s staged generation experience
+      const generatedScenes = data.scenes || [];
+      if (generatedScenes.length === 0) {
+        throw new Error("Không nhận được kịch bản từ máy chủ AI.");
+      }
+
+      // Ensure the user enjoys the smooth staged generation experience
       const elapsed = Date.now() - startTime;
-      const remaining = Math.max(0, 4800 - elapsed);
+      const targetMs = apiRes.staticFallback ? 2400 : 4800;
+      const remaining = Math.max(0, targetMs - elapsed);
       if (remaining > 0) {
         await new Promise((resolve) => window.setTimeout(resolve, remaining));
       }
@@ -452,7 +474,7 @@ export default function App() {
       // Preserve any uploaded user real clip if present
       const existingRealClip = scenes.find((s) => s.isUserRealClip);
 
-      const nextScenes: ScriptScene[] = data.scenes.map((sc, idx) => ({
+      const nextScenes: ScriptScene[] = generatedScenes.map((sc, idx) => ({
         id: `ai-scene-${Date.now()}-${idx}`,
         label: sc.label,
         timeRange: sc.timeRange,
