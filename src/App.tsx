@@ -1,0 +1,966 @@
+import { useEffect, useState } from "react";
+import { Check, Copy, Share2, X } from "lucide-react";
+import type {
+  AIAvatar,
+  AdTemplateHook,
+  AppTab,
+  AvatarVoiceConfig,
+  DashboardDayMetric,
+  IdeaProduct,
+  ProductInfo,
+  SavedVideo,
+  SavedVideoStatus,
+  ScriptScene,
+  SmartScanPreparedData,
+  VideoStyleConfig,
+  VoiceOption,
+  WizardStep,
+} from "./types";
+import {
+  DEFAULT_SCANNED_PRODUCT,
+  INITIAL_AVATARS,
+  INITIAL_DASHBOARD_METRICS,
+  INITIAL_SAVED_VIDEOS,
+  buildDefaultScenes,
+} from "./data/mockData";
+import { Header } from "./components/Header";
+import { ProductInput } from "./components/ProductInput";
+import { StyleSelector } from "./components/StyleSelector";
+import { AvatarSelector } from "./components/AvatarSelector";
+import { ScriptEditor } from "./components/ScriptEditor";
+import { VideoPreview } from "./components/VideoPreview";
+import { IdeaLibrary } from "./components/IdeaLibrary";
+import { MyVideos } from "./components/MyVideos";
+import { Dashboard } from "./components/Dashboard";
+import { Pricing } from "./components/Pricing";
+import { exportAffiliateVideo } from "./utils/videoExporter";
+
+const STORAGE_VIDEOS_KEY = "wecan_saved_videos_v1";
+const STORAGE_METRICS_KEY = "wecan_dashboard_metrics_v1";
+const STORAGE_PRO_KEY = "wecan_is_pro_v1";
+
+const DEFAULT_HASHTAGS = [
+  "#vidsale",
+  "#affiliate",
+  "#review",
+  "#shopee",
+  "#xuhuong",
+  "#kiemtienonline",
+];
+
+const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
+  { step: 1, label: "Bước 1 · Sản Phẩm" },
+  { step: 2, label: "Bước 2 · Phong Cách" },
+  { step: 3, label: "Bước 3 · Nhân Vật AI" },
+  { step: 4, label: "Bước 4 · Tạo Video" },
+];
+
+function formatNowVi(): string {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = now.getFullYear();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const min = String(now.getMinutes()).padStart(2, "0");
+  return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
+}
+
+function buildCaptionForProduct(product: ProductInfo): string {
+  const validBenefits = product.benefits.filter((b) => b.trim());
+  const bulletLines = validBenefits.map((b) => `- ${b}`).join("\n");
+  return `${product.name} đang ưu đãi chỉ ${product.price} (${product.soldCount} lượt bán · ${product.rating} sao)!\n${bulletLines}\nBấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>("create");
+  const [wizardStep, setWizardStep] = useState<WizardStep>(1);
+  const [newProjectKey, setNewProjectKey] = useState(0);
+
+  // Core studio creation state
+  const [product, setProduct] = useState<ProductInfo | null>(null);
+  const [styleConfig, setStyleConfig] = useState<VideoStyleConfig>({
+    style: "review",
+    duration: 30,
+    aspectRatio: "9:16",
+    tone: "Chân Thật - Gần Gũi",
+  });
+  const [avatars, setAvatars] = useState<AIAvatar[]>(INITIAL_AVATARS);
+  const [avatarConfig, setAvatarConfig] = useState<AvatarVoiceConfig>({
+    avatarId: INITIAL_AVATARS[0].id,
+    voice: INITIAL_AVATARS[0].voice,
+    speed: "normal",
+  });
+
+  const [scenes, setScenes] = useState<ScriptScene[]>(() =>
+    buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, INITIAL_AVATARS[0].voice, 30)
+  );
+  const [activeSceneIndex, setActiveSceneIndex] = useState(0);
+  const [caption, setCaption] = useState(() =>
+    buildCaptionForProduct(DEFAULT_SCANNED_PRODUCT)
+  );
+  const [hashtags, setHashtags] = useState<string[]>(DEFAULT_HASHTAGS);
+
+  // AI video generation loading state
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationStageText, setGenerationStageText] = useState("");
+  const [generationProgress, setGenerationProgress] = useState(0);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [hasGeneratedVideo, setHasGeneratedVideo] = useState(false);
+  const [generationVersion, setGenerationVersion] = useState(0);
+  const [currentSavedId, setCurrentSavedId] = useState<string | null>(null);
+  const [smartReadySummary, setSmartReadySummary] = useState<{
+    style: VideoStyleConfig["style"];
+    tone: VideoStyleConfig["tone"];
+    avatarName: string;
+    voice: VoiceOption;
+    sceneCount: number;
+    webPhotoCount: number;
+  } | null>(null);
+
+  // Persistent localStorage state
+  const [savedVideos, setSavedVideos] = useState<SavedVideo[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_VIDEOS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedVideo[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INITIAL_SAVED_VIDEOS;
+  });
+
+  const [dashboardMetrics, setDashboardMetrics] = useState<DashboardDayMetric[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_METRICS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as DashboardDayMetric[];
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return INITIAL_DASHBOARD_METRICS;
+  });
+
+  const [isPro, setIsPro] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(STORAGE_PRO_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  // Share modal & subtle toast
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [copiedShareLink, setCopiedShareLink] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_VIDEOS_KEY, JSON.stringify(savedVideos));
+    } catch {
+      // ignore quota errors
+    }
+  }, [savedVideos]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_METRICS_KEY, JSON.stringify(dashboardMetrics));
+    } catch {
+      // ignore quota errors
+    }
+  }, [dashboardMetrics]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_PRO_KEY, String(isPro));
+    } catch {
+      // ignore
+    }
+  }, [isPro]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  };
+
+  const activeProduct = product || DEFAULT_SCANNED_PRODUCT;
+  const activeAvatar =
+    avatars.find((a) => a.id === avatarConfig.avatarId) || avatars[0];
+
+  const handleStartFreeVideo = () => {
+    // Auto-save finished video into "Video Của Tôi" before resetting so user never loses work
+    if (product && hasGeneratedVideo && !currentSavedId && scenes.length > 0) {
+      upsertCurrentVideo("Đã Tạo");
+    }
+    setProduct(null);
+    setSmartReadySummary(null);
+    setHasGeneratedVideo(false);
+    setCurrentSavedId(null);
+    setGenerationError(null);
+    setActiveSceneIndex(0);
+    setScenes([]);
+    setCaption("");
+    setHashtags(DEFAULT_HASHTAGS);
+    setNewProjectKey((k) => k + 1);
+    setActiveTab("create");
+    setWizardStep(1);
+    showToast("Sẵn sàng tạo video mới — dán link sản phẩm tiếp theo ngay nhé!");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleStep2Next = () => {
+    setWizardStep(3);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleStep3Next = () => {
+    // Prepare default scenes matching chosen product, voice, and duration if not yet generated
+    const prod = product || DEFAULT_SCANNED_PRODUCT;
+    setScenes((prev) => {
+      if (prev.length === 0 || !hasGeneratedVideo) {
+        return buildDefaultScenes(prod, avatarConfig.voice, styleConfig.duration);
+      }
+      return prev.map((s) => ({ ...s, voice: avatarConfig.voice }));
+    });
+    setCaption(buildCaptionForProduct(prod));
+    setActiveSceneIndex(0);
+    setWizardStep(4);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Smart All-in-One AI Scan completion: auto-fills product, style, avatar, voice, 4-scene script & triggers audio prefetch
+  const handleSmartScanComplete = (prepared: SmartScanPreparedData) => {
+    const matchedAvatar =
+      avatars.find(
+        (a) => a.name.toLowerCase() === prepared.recommendedAvatarName.toLowerCase()
+      ) ||
+      avatars.find((a) => a.voice === prepared.recommendedVoice) ||
+      avatars[0];
+
+    setProduct(prepared.product);
+    setStyleConfig((prev) => ({
+      ...prev,
+      style: prepared.recommendedStyle,
+      tone: prepared.recommendedTone,
+    }));
+    setAvatarConfig((prev) => ({
+      ...prev,
+      avatarId: matchedAvatar.id,
+      voice: prepared.recommendedVoice,
+    }));
+    setScenes(prepared.scenes);
+    setCaption(prepared.caption);
+    setHashtags(prepared.hashtags);
+    setActiveSceneIndex(0);
+    setHasGeneratedVideo(true);
+    setCurrentSavedId(null);
+    setGenerationVersion((v) => v + 1);
+
+    const webPhotoCount = prepared.product.images.filter((i) => Boolean(i.imageUrl)).length;
+    setSmartReadySummary({
+      style: prepared.recommendedStyle,
+      tone: prepared.recommendedTone,
+      avatarName: matchedAvatar.name,
+      voice: prepared.recommendedVoice,
+      sceneCount: prepared.scenes.length,
+      webPhotoCount,
+    });
+
+    showToast(
+      `Đã quét xong "${prepared.product.name}" cùng ${webPhotoCount} ảnh chuẩn nét & kịch bản AI sẵn sàng!`
+    );
+  };
+
+  // Apply one of the 5 ready-to-use ad templates directly into Step 4 editor
+  const handleApplyTemplate = (template: AdTemplateHook) => {
+    const targetProduct = product || DEFAULT_SCANNED_PRODUCT;
+    if (!product) {
+      setProduct(DEFAULT_SCANNED_PRODUCT);
+    }
+    const selectedImgs = targetProduct.images.filter((i) => i.selected);
+    const pool = selectedImgs.length > 0 ? selectedImgs : targetProduct.images;
+
+    const mappedScenes: ScriptScene[] = template.scenes.map((sc, idx) => ({
+      id: `tpl-scene-${Date.now()}-${idx}`,
+      label: sc.label,
+      timeRange: sc.timeRange,
+      dialogue: sc.dialogue.replace(/\[Tên sản phẩm\]/g, targetProduct.name),
+      visualNote: sc.visualNote,
+      imageId: pool[idx % pool.length]?.id || "img-1",
+      voice: avatarConfig.voice,
+    }));
+
+    setScenes(mappedScenes);
+    setCaption(template.caption);
+    setHashtags(DEFAULT_HASHTAGS);
+    setActiveSceneIndex(0);
+    setHasGeneratedVideo(false);
+    setCurrentSavedId(null);
+    setActiveTab("create");
+    setWizardStep(4);
+    showToast(`Đã điền mẫu "${template.tag}" vào trình chỉnh sửa!`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Use a trending product from IdeaLibrary -> jump to Step 1 pre-filled
+  const handleUseIdeaProduct = (idea: IdeaProduct) => {
+    const newProduct: ProductInfo = {
+      id: `idea-prod-${idea.id}-${Date.now()}`,
+      link: idea.link,
+      name: idea.name,
+      price: idea.price,
+      originalPrice: idea.originalPrice,
+      soldCount: idea.soldCount,
+      rating: idea.rating,
+      reviewCount: idea.reviewCount,
+      description: idea.description,
+      benefits: [...idea.benefits] as [string, string, string],
+      category: idea.category,
+      commission: `${idea.commissionRate} (${idea.commissionAmount})`,
+      images: [
+        {
+          id: "img-idea-1",
+          label: `Ảnh chính · ${idea.category}`,
+          imageUrl: idea.imageUrl,
+          artVariant: idea.artVariant,
+          accentHex: idea.accentHex,
+          selected: true,
+        },
+        {
+          id: "img-idea-2",
+          label: "Cận cảnh chi tiết sản phẩm",
+          imageUrl: idea.category === "Thời Trang" ? DEFAULT_SCANNED_PRODUCT.images[1].imageUrl : undefined,
+          artVariant: idea.artVariant,
+          accentHex: "#EC4899",
+          selected: true,
+        },
+        {
+          id: "img-idea-3",
+          label: "Trải nghiệm thực tế",
+          imageUrl: idea.category === "Thời Trang" ? DEFAULT_SCANNED_PRODUCT.images[2].imageUrl : undefined,
+          artVariant: idea.artVariant,
+          accentHex: "#FACC15",
+          selected: true,
+        },
+        {
+          id: "img-idea-4",
+          label: "Chất liệu & độ hoàn thiện",
+          artVariant: "fabric",
+          accentHex: "#A855F7",
+          selected: true,
+        },
+        {
+          id: "img-idea-5",
+          label: "Phiên bản & màu sắc",
+          artVariant: "colors",
+          accentHex: "#EC4899",
+          selected: false,
+        },
+        {
+          id: "img-idea-6",
+          label: "Đóng gói chuẩn sàn",
+          artVariant: idea.artVariant,
+          accentHex: "#38BDF8",
+          selected: false,
+        },
+      ],
+    };
+
+    setProduct(newProduct);
+    setHasGeneratedVideo(false);
+    setCurrentSavedId(null);
+    setActiveTab("create");
+    setWizardStep(1);
+    showToast(`Đã nạp sẵn sản phẩm "${idea.name}" vào Bước 1!`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // Call Gemini API + run smooth 5-second staged animation
+  const handleGenerateVideoAI = async () => {
+    if (isGenerating) return;
+    const prod = product || DEFAULT_SCANNED_PRODUCT;
+    setIsGenerating(true);
+    setGenerationError(null);
+    setGenerationStageText("VidSale đang viết kịch bản...");
+    setGenerationProgress(18);
+
+    const startTime = Date.now();
+    const timer1 = window.setTimeout(() => {
+      setGenerationStageText("VidSale đang tạo giọng đọc...");
+      setGenerationProgress(52);
+    }, 1500);
+    const timer2 = window.setTimeout(() => {
+      setGenerationStageText("VidSale đang ghép ảnh thành video...");
+      setGenerationProgress(82);
+    }, 3200);
+
+    try {
+      const response = await fetch("/api/generate-script", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productName: prod.name,
+          price: prod.price,
+          originalPrice: prod.originalPrice,
+          soldCount: prod.soldCount,
+          rating: prod.rating,
+          reviewCount: prod.reviewCount,
+          description: prod.description,
+          benefits: prod.benefits,
+          style: styleConfig.style,
+          duration: styleConfig.duration,
+          tone: styleConfig.tone,
+          avatarName: activeAvatar.name,
+          voiceLabel: avatarConfig.voice,
+        }),
+      });
+
+      const data = (await response.json()) as {
+        scenes?: Array<{
+          label: string;
+          timeRange: string;
+          dialogue: string;
+          visualNote: string;
+        }>;
+        caption?: string;
+        hashtags?: string[];
+        error?: string;
+      };
+
+      if (!response.ok || !data.scenes || data.scenes.length === 0) {
+        throw new Error(data.error || "Không nhận được kịch bản từ Gemini API.");
+      }
+
+      // Ensure the user enjoys the full smooth 5s staged generation experience
+      const elapsed = Date.now() - startTime;
+      const remaining = Math.max(0, 4800 - elapsed);
+      if (remaining > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, remaining));
+      }
+
+      setGenerationStageText("Hoàn tất!");
+      setGenerationProgress(100);
+
+      const selectedImgs = prod.images.filter((i) => i.selected);
+      const pool = selectedImgs.length > 0 ? selectedImgs : prod.images;
+
+      // Preserve any uploaded user real clip if present
+      const existingRealClip = scenes.find((s) => s.isUserRealClip);
+
+      const nextScenes: ScriptScene[] = data.scenes.map((sc, idx) => ({
+        id: `ai-scene-${Date.now()}-${idx}`,
+        label: sc.label,
+        timeRange: sc.timeRange,
+        dialogue: sc.dialogue,
+        visualNote: sc.visualNote,
+        imageId: pool[idx % pool.length]?.id || "img-1",
+        voice: avatarConfig.voice,
+      }));
+
+      if (existingRealClip) {
+        nextScenes.splice(Math.min(2, nextScenes.length), 0, existingRealClip);
+      }
+
+      setScenes(nextScenes);
+      if (data.caption) setCaption(data.caption);
+      if (data.hashtags && data.hashtags.length > 0) {
+        setHashtags(data.hashtags);
+      }
+      setActiveSceneIndex(0);
+      setHasGeneratedVideo(true);
+      setGenerationVersion((v) => v + 1);
+
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
+      showToast("VidSale đã tạo xong kịch bản & giọng đọc AI — bấm Phát Video để xem & nghe ngay!");
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Đã xảy ra lỗi khi gọi Gemini API.";
+      setGenerationError(msg);
+    } finally {
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
+      setIsGenerating(false);
+    }
+  };
+
+  // Insert user's real 5-10s video clip into Scene 3 position
+  const handleUploadRealClip = (file: File) => {
+    const clipUrl = URL.createObjectURL(file);
+    const realScene: ScriptScene = {
+      id: `real-clip-${Date.now()}`,
+      label: "Cảnh Thật - Của Bạn",
+      timeRange: "12-18s",
+      dialogue: `Cận cảnh mình cầm thực tế ${activeProduct.name} trên tay, chất liệu sắc nét đúng như mô tả nhé!`,
+      visualNote: "Video thật quay tay cầm sản phẩm giúp tăng độ tin cậy, tránh đánh dấu 100% AI",
+      imageId: activeProduct.images[0]?.id || "img-1",
+      voice: avatarConfig.voice,
+      isUserRealClip: true,
+      realClipUrl: clipUrl,
+      realClipName: file.name,
+    };
+
+    setScenes((prev) => {
+      const withoutOldReal = prev.filter((s) => !s.isUserRealClip);
+      const insertAt = Math.min(2, withoutOldReal.length);
+      const next = [...withoutOldReal];
+      next.splice(insertAt, 0, realScene);
+      return next;
+    });
+    setActiveSceneIndex(Math.min(2, scenes.length));
+    showToast(`Đã chèn "${file.name}" vào Cảnh 3 (Cảnh Thật - Của Bạn)!`);
+  };
+
+  const handleChangeVoiceInStep4 = (nextVoice: VoiceOption) => {
+    setAvatarConfig((prev) => ({ ...prev, voice: nextVoice }));
+    setScenes((prev) => prev.map((s) => ({ ...s, voice: nextVoice })));
+    showToast(`Đã chuyển sang ${nextVoice}`);
+  };
+
+  // Persist current video into My Videos (LocalStorage)
+  const upsertCurrentVideo = (status: SavedVideoStatus): SavedVideo => {
+    const prod = product || DEFAULT_SCANNED_PRODUCT;
+    const thumb = prod.images.find((i) => i.selected) || prod.images[0];
+    const id = currentSavedId || `vid-${Date.now()}`;
+
+    const record: SavedVideo = {
+      id,
+      productName: prod.name,
+      price: prod.price,
+      thumbnailUrl: thumb?.imageUrl,
+      thumbnailVariant: thumb?.artVariant || "fashion",
+      createdAt: formatNowVi(),
+      status,
+      style: styleConfig.style,
+      duration: styleConfig.duration,
+      aspectRatio: styleConfig.aspectRatio,
+      tone: styleConfig.tone,
+      avatarName: activeAvatar.name,
+      voice: avatarConfig.voice,
+      scenes: scenes.map((s) => ({
+        ...s,
+        // Don't persist transient blob URLs into localStorage
+        realClipUrl: undefined,
+      })),
+      caption,
+      hashtags,
+      productSnapshot: prod,
+    };
+
+    setCurrentSavedId(id);
+    setSavedVideos((prev) => {
+      const exists = prev.some((v) => v.id === id);
+      if (exists) {
+        return prev.map((v) => (v.id === id ? record : v));
+      }
+      return [record, ...prev];
+    });
+    return record;
+  };
+
+  const handleSaveToMyVideos = () => {
+    upsertCurrentVideo("Đã Tạo");
+    showToast("Đã lưu video vào mục Video Của Tôi!");
+  };
+
+  const [isDownloadingVideo, setIsDownloadingVideo] = useState(false);
+  const [downloadProgressText, setDownloadProgressText] = useState("");
+
+  const handleVideoDownloadedNotice = (fileName: string) => {
+    upsertCurrentVideo("Đã Tải Xuống");
+    showToast(`Đã tải xuống video HD (${fileName}) và lưu vào Video Của Tôi!`);
+  };
+
+  const handleDownloadVideo = async () => {
+    if (isDownloadingVideo) return;
+    const prod = product || DEFAULT_SCANNED_PRODUCT;
+    setIsDownloadingVideo(true);
+    setDownloadProgressText("Đang chuẩn bị giọng đọc & ảnh...");
+    try {
+      const result = await exportAffiliateVideo({
+        product: prod,
+        scenes,
+        avatar: activeAvatar,
+        voice: avatarConfig.voice,
+        readingSpeed: avatarConfig.speed,
+        styleConfig,
+        isPro,
+        onProgress: (pct, text) => {
+          setDownloadProgressText(`${text} (${pct}%)`);
+        },
+      });
+      handleVideoDownloadedNotice(result.fileName);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Không thể xuất tệp video trực tiếp.";
+      showToast(`Lỗi xuất video: ${msg}`);
+    } finally {
+      setIsDownloadingVideo(false);
+      setDownloadProgressText("");
+    }
+  };
+
+  const handleCreateSimilar = (video: SavedVideo) => {
+    setProduct(video.productSnapshot || DEFAULT_SCANNED_PRODUCT);
+    setStyleConfig({
+      style: video.style,
+      duration: video.duration,
+      aspectRatio: video.aspectRatio,
+      tone: video.tone,
+    });
+    setScenes(video.scenes);
+    setCaption(video.caption);
+    setHashtags(video.hashtags);
+    setCurrentSavedId(null);
+    setHasGeneratedVideo(true);
+    setActiveTab("create");
+    setWizardStep(4);
+    showToast(`Đã mở bản sao từ "${video.productName}" để bạn chỉnh sửa!`);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleCopyShareLink = async () => {
+    const shareUrl = `https://vidsale.vn/share/${currentSavedId || "demo-video"}?ref=affiliate`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = shareUrl;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      document.body.removeChild(el);
+    }
+    upsertCurrentVideo("Đã Đăng");
+    setCopiedShareLink(true);
+    window.setTimeout(() => setCopiedShareLink(false), 2200);
+  };
+
+  const canJumpToStep = (target: WizardStep) => {
+    if (target === 1) return true;
+    return Boolean(product && product.name.trim().length > 0);
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#0F0F0F] text-white">
+      <Header
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          setActiveTab(tab);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }}
+        onStartFreeVideo={handleStartFreeVideo}
+        isPro={isPro}
+        savedCount={savedVideos.length}
+      />
+
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+        {activeTab === "create" && (
+          <div className="space-y-7">
+            {/* 4-Step Progress Bar */}
+            <nav
+              aria-label="Tiến trình tạo video 4 bước"
+              className="rounded-2xl border border-[#242430] bg-[#15151B] p-2"
+            >
+              <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+                {WIZARD_STEPS.map((item) => {
+                  const isCurrent = wizardStep === item.step;
+                  const isDone = wizardStep > item.step;
+                  const enabled = canJumpToStep(item.step);
+                  return (
+                    <li key={item.step}>
+                      <button
+                        type="button"
+                        disabled={!enabled}
+                        onClick={() => {
+                          if (!enabled) return;
+                          if (item.step === 4) {
+                            handleStep3Next();
+                          } else {
+                            setWizardStep(item.step);
+                          }
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                          isCurrent
+                            ? "bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white"
+                            : isDone
+                              ? "bg-[#1F1B30] text-zinc-100 hover:bg-[#27213B] cursor-pointer"
+                              : enabled
+                                ? "text-zinc-400 hover:bg-[#1C1C25] hover:text-white cursor-pointer"
+                                : "text-zinc-600 cursor-not-allowed"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums ${
+                            isCurrent
+                              ? "bg-black/25 text-white"
+                              : isDone
+                                ? "bg-[#7C3AED] text-white"
+                                : "bg-[#232330] text-zinc-400"
+                          }`}
+                        >
+                          {isDone ? <Check className="h-3.5 w-3.5" /> : item.step}
+                        </span>
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </nav>
+
+            {/* Step Views */}
+            {wizardStep === 1 && (
+              <ProductInput
+                key={newProjectKey}
+                product={product}
+                smartReadySummary={smartReadySummary}
+                onChangeProduct={(nextProduct) => {
+                  if (nextProduct.id !== product?.id) {
+                    setHasGeneratedVideo(false);
+                    setCurrentSavedId(null);
+                    setSmartReadySummary(null);
+                  }
+                  setProduct(nextProduct);
+                }}
+                onSmartScanComplete={handleSmartScanComplete}
+                onNext={() => {
+                  setWizardStep(2);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                onJumpToStudio={() => {
+                  setActiveSceneIndex(0);
+                  setWizardStep(4);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                onApplyTemplate={handleApplyTemplate}
+              />
+            )}
+
+            {wizardStep === 2 && (
+              <StyleSelector
+                config={styleConfig}
+                onChange={setStyleConfig}
+                onBack={() => setWizardStep(1)}
+                onNext={handleStep2Next}
+              />
+            )}
+
+            {wizardStep === 3 && (
+              <AvatarSelector
+                avatars={avatars}
+                config={avatarConfig}
+                onChange={setAvatarConfig}
+                onAddAvatar={(newAv) => {
+                  setAvatars((prev) => [...prev, newAv]);
+                  showToast(`Đã thêm nhân vật AI "${newAv.name}"!`);
+                }}
+                onBack={() => setWizardStep(2)}
+                onNext={handleStep3Next}
+              />
+            )}
+
+            {wizardStep === 4 && (
+              <div className="flex flex-col lg:flex-row items-start gap-7">
+                {/* Left Column 55%: Script Editor */}
+                <div className="w-full lg:w-[55%]">
+                  <ScriptEditor
+                    product={activeProduct}
+                    scenes={scenes}
+                    activeSceneIndex={activeSceneIndex}
+                    onSelectSceneIndex={setActiveSceneIndex}
+                    onUpdateScenes={setScenes}
+                    caption={caption}
+                    onChangeCaption={setCaption}
+                    hashtags={hashtags}
+                    avatar={activeAvatar}
+                    voice={avatarConfig.voice}
+                    styleConfig={styleConfig}
+                    isPro={isPro}
+                    isGenerating={isGenerating}
+                    generationStageText={generationStageText}
+                    generationProgress={generationProgress}
+                    generationError={generationError}
+                    hasGeneratedVideo={hasGeneratedVideo}
+                    onGenerateVideoAI={handleGenerateVideoAI}
+                    onSaveToMyVideos={handleSaveToMyVideos}
+                    onDownloadVideo={handleDownloadVideo}
+                    isDownloadingVideo={isDownloadingVideo}
+                    downloadProgressText={downloadProgressText}
+                    onOpenShareModal={() => setShareModalOpen(true)}
+                    onGoToPricing={() => setActiveTab("pricing")}
+                    onBack={() => setWizardStep(3)}
+                    onStartNewVideo={handleStartFreeVideo}
+                  />
+                </div>
+
+                {/* Right Column 45%: Sticky TikTok 9:16 Preview */}
+                <div className="w-full lg:w-[45%]">
+                  <VideoPreview
+                    product={activeProduct}
+                    scenes={scenes}
+                    activeSceneIndex={activeSceneIndex}
+                    onSelectSceneIndex={setActiveSceneIndex}
+                    avatar={activeAvatar}
+                    voice={avatarConfig.voice}
+                    readingSpeed={avatarConfig.speed}
+                    styleConfig={styleConfig}
+                    isPro={isPro}
+                    generationVersion={generationVersion}
+                    onRegenerateScript={handleGenerateVideoAI}
+                    isGenerating={isGenerating}
+                    onChangeVoice={handleChangeVoiceInStep4}
+                    onUploadRealClip={handleUploadRealClip}
+                    onOpenShareModal={() => setShareModalOpen(true)}
+                    onVideoDownloaded={handleVideoDownloadedNotice}
+                    onStartNewVideo={handleStartFreeVideo}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === "ideas" && (
+          <IdeaLibrary onUseProduct={handleUseIdeaProduct} />
+        )}
+
+        {activeTab === "my-videos" && (
+          <MyVideos
+            videos={savedVideos}
+            avatars={avatars}
+            isPro={isPro}
+            onCreateSimilar={handleCreateSimilar}
+            onUpdateStatus={(id, status) =>
+              setSavedVideos((prev) =>
+                prev.map((v) => (v.id === id ? { ...v, status } : v))
+              )
+            }
+            onDeleteVideo={(id) => {
+              setSavedVideos((prev) => prev.filter((v) => v.id !== id));
+              showToast("Đã xóa video khỏi danh sách.");
+            }}
+            onCreateNew={handleStartFreeVideo}
+          />
+        )}
+
+        {activeTab === "dashboard" && (
+          <Dashboard
+            metrics={dashboardMetrics}
+            savedVideosCount={savedVideos.length}
+            onUpdateMetrics={(next) => {
+              setDashboardMetrics(next);
+              showToast("Đã cập nhật số liệu Dashboard thực tế!");
+            }}
+          />
+        )}
+
+        {activeTab === "pricing" && (
+          <Pricing
+            isPro={isPro}
+            onActivatePro={() => {
+              setIsPro(true);
+              showToast("Chào mừng bạn đến với VidSale Pro! Đã mở khóa tải xuống Không Logo.");
+            }}
+            onDowngradeFree={() => {
+              setIsPro(false);
+              showToast("Đã chuyển về chế độ gói Miễn Phí.");
+            }}
+          />
+        )}
+      </main>
+
+      {/* Footer */}
+      <footer className="mt-14 border-t border-[#22222C] bg-[#0B0B0D]">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-6 text-xs text-zinc-400">
+          <p className="font-medium text-zinc-300">
+            VidSale - AI Affiliate Video Maker | Hỗ trợ: support@vidsale.vn
+          </p>
+          <p className="text-zinc-500">
+            Ai cũng có thể làm Affiliate - Không cần lộ mặt, không cần biết edit
+          </p>
+        </div>
+      </footer>
+
+      {/* Share to Facebook / TikTok Popup Modal */}
+      {shareModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#2F2F3F] bg-[#16161E] p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#252532] pb-4">
+              <div className="flex items-center gap-2">
+                <Share2 className="h-5 w-5 text-[#EC4899]" />
+                <h2 className="text-base font-bold text-white">
+                  Chia Sẻ Lên Facebook / TikTok
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:text-white cursor-pointer"
+                aria-label="Đóng"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Sao chép đường dẫn chia sẻ nhanh cho video <strong className="text-white">{activeProduct.name}</strong> để đăng lên TikTok, Reels hoặc Facebook kèm giỏ hàng Shopee.
+              </p>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={`https://vidsale.vn/share/${currentSavedId || "demo-video"}?ref=affiliate`}
+                  className="flex-1 rounded-xl border border-[#2E2E3F] bg-[#0F0F14] px-3 py-2.5 text-xs font-mono text-zinc-200 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={handleCopyShareLink}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#FACC15] px-4 py-2.5 text-xs font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer whitespace-nowrap"
+                >
+                  {copiedShareLink ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  <span>{copiedShareLink ? "Đã Copy" : "Copy Link"}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="rounded-xl border border-[#2F2F3E] px-4 py-2 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-[#7C3AED]/60 bg-[#1B172A] px-4 py-3 text-sm font-medium text-white shadow-2xl"
+        >
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}

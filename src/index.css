@@ -1,0 +1,102 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #0F0F0F;
+    color: #F8FAFC;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0F0F0F;
+    color: #F8FAFC;
+    overflow-x: hidden;
+  }
+}
+
+/* Custom scrollbar for CapCut-style studio panels */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #141418;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2C2C36;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7C3AED;
+}
+
+@keyframes wecan-pulse-cart {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.55);
+  }
+  50% {
+    transform: scale(1.04);
+    box-shadow: 0 0 0 8px rgba(250, 204, 21, 0);
+  }
+}
+
+.animate-wecan-cart {
+  animation: wecan-pulse-cart 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@keyframes wecan-kenburns-zoom-in {
+  0% { transform: scale(1) translate3d(0, 0, 0); }
+  100% { transform: scale(1.12) translate3d(0, -1.5%, 0); }
+}
+
+@keyframes wecan-kenburns-pan-left {
+  0% { transform: scale(1.1) translate3d(2%, 0, 0); }
+  100% { transform: scale(1.1) translate3d(-2%, -1%, 0); }
+}
+
+@keyframes wecan-kenburns-zoom-out {
+  0% { transform: scale(1.14) translate3d(0, -1%, 0); }
+  100% { transform: scale(1.02) translate3d(0, 0, 0); }
+}
+
+@keyframes wecan-kenburns-pan-right {
+  0% { transform: scale(1.1) translate3d(-2%, 0, 0); }
+  100% { transform: scale(1.1) translate3d(2%, -1%, 0); }
+}
+
+@keyframes wecan-eq-bar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+
+.animate-kb-0 { animation: wecan-kenburns-zoom-in 7s ease-out forwards; }
+.animate-kb-1 { animation: wecan-kenburns-pan-left 7s ease-in-out forwards; }
+.animate-kb-2 { animation: wecan-kenburns-zoom-out 7s ease-out forwards; }
+.animate-kb-3 { animation: wecan-kenburns-pan-right 7s ease-in-out forwards; }
+
+.animate-eq-1 { animation: wecan-eq-bar 0.55s ease-in-out infinite; }
+.animate-eq-2 { animation: wecan-eq-bar 0.42s ease-in-out infinite 0.12s; }
+.animate-eq-3 { animation: wecan-eq-bar 0.6s ease-in-out infinite 0.24s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wecan-cart,
+  .animate-kb-0,
+  .animate-kb-1,
+  .animate-kb-2,
+  .animate-kb-3,
+  .animate-eq-1,
+  .animate-eq-2,
+  .animate-eq-3 {
+    animation: none;
+  }
+}

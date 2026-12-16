@@ -1,0 +1,475 @@
+import { useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Loader2,
+  Plus,
+  Volume2,
+  VolumeX,
+  X,
+} from "lucide-react";
+import type {
+  AIAvatar,
+  AvatarVoiceConfig,
+  ReadingSpeed,
+  VoiceOption,
+} from "../types";
+import { AvatarVisual } from "./VisualAsset";
+
+interface AvatarSelectorProps {
+  avatars: AIAvatar[];
+  config: AvatarVoiceConfig;
+  onChange: (next: AvatarVoiceConfig) => void;
+  onAddAvatar: (avatar: AIAvatar) => void;
+  onBack: () => void;
+  onNext: () => void;
+}
+
+const VOICE_OPTIONS: VoiceOption[] = [
+  "Giọng Nữ Miền Bắc",
+  "Giọng Nữ Miền Nam",
+  "Giọng Nam Miền Bắc",
+  "Giọng Nam Miền Nam",
+];
+
+const SPEEDS: Array<{ id: ReadingSpeed; label: string }> = [
+  { id: "slow", label: "Chậm" },
+  { id: "normal", label: "Bình Thường" },
+  { id: "fast", label: "Nhanh" },
+];
+
+export function AvatarSelector({
+  avatars,
+  config,
+  onChange,
+  onAddAvatar,
+  onBack,
+  onNext,
+}: AvatarSelectorProps) {
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [isPlayingSample, setIsPlayingSample] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Custom avatar form state
+  const [customName, setCustomName] = useState("");
+  const [customAge, setCustomAge] = useState("25");
+  const [customGender, setCustomGender] = useState<"Nữ" | "Nam">("Nữ");
+  const [customHair, setCustomHair] = useState("Tóc bob ngang vai");
+  const [customOutfit, setCustomOutfit] = useState("Áo blazer năng động");
+  const [customExpression, setCustomExpression] = useState("Tươi tắn, tự tin");
+  const [customVibe, setCustomVibe] = useState("Review gần gũi, dễ chốt đơn");
+
+  const handleSelectAvatar = (avatar: AIAvatar) => {
+    onChange({
+      ...config,
+      avatarId: avatar.id,
+      voice: avatar.voice,
+    });
+  };
+
+  const handleTestVoice = async () => {
+    if (isPlayingSample && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      setIsPlayingSample(false);
+      return;
+    }
+
+    setVoiceError(null);
+    setTestingVoice(true);
+    try {
+      const selectedAvatar = avatars.find((a) => a.id === config.avatarId);
+      const sampleText = `Xin chào, mình là ${selectedAvatar?.name || "VidSale"}. Hôm nay mình sẽ review nhanh một món đồ đang cực hot trên Shopee, bấm giỏ hàng góc trái để xem ưu đãi nhé!`;
+
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: sampleText,
+          voiceLabel: config.voice,
+          speed: config.speed,
+        }),
+      });
+
+      const data = (await res.json()) as {
+        audioBase64?: string;
+        mimeType?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.audioBase64) {
+        throw new Error(data.error || "Không thể phát giọng đọc mẫu từ máy chủ.");
+      }
+
+      const audioUrl = `data:${data.mimeType || "audio/mpeg"};base64,${data.audioBase64}`;
+      const audio = new Audio(audioUrl);
+      audio.volume = 1;
+      audio.playbackRate =
+        config.speed === "fast" ? 1.16 : config.speed === "slow" ? 0.92 : 1.04;
+      audioRef.current = audio;
+      audio.onended = () => setIsPlayingSample(false);
+      audio.onerror = () => {
+        setIsPlayingSample(false);
+        setVoiceError("Trình duyệt không thể phát tệp âm thanh mẫu.");
+      };
+      setIsPlayingSample(true);
+      await audio.play();
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Lỗi nghe thử giọng đọc.";
+      setVoiceError(message);
+      setIsPlayingSample(false);
+    } finally {
+      setTestingVoice(false);
+    }
+  };
+
+  const handleCreateCustomAvatar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!customName.trim()) return;
+    const defaultVoice: VoiceOption =
+      customGender === "Nữ" ? "Giọng Nữ Miền Bắc" : "Giọng Nam Miền Bắc";
+    const newAvatar: AIAvatar = {
+      id: `custom-${Date.now()}`,
+      name: customName.trim(),
+      age: Math.max(18, Math.min(60, Number(customAge) || 25)),
+      gender: customGender,
+      description: `${customVibe} · ${customExpression}`,
+      voice: defaultVoice,
+      isCustom: true,
+      artStyle: {
+        bgFrom: customGender === "Nữ" ? "#4A1D56" : "#1C2942",
+        bgTo: "#13111C",
+        skin: "#F4CBB2",
+        hair: "#1F1A22",
+        outfit: customGender === "Nữ" ? "#EC4899" : "#7C3AED",
+        accent: "#FACC15",
+      },
+      customDetails: {
+        hairStyle: customHair,
+        outfit: customOutfit,
+        expression: customExpression,
+        vibe: customVibe,
+      },
+    };
+    onAddAvatar(newAvatar);
+    onChange({
+      ...config,
+      avatarId: newAvatar.id,
+      voice: newAvatar.voice,
+    });
+    setCustomName("");
+    setShowCreateModal(false);
+  };
+
+  return (
+    <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-6 sm:p-8 lg:p-10 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-[#EC4899]">
+            Bước 3 · Chọn nhân vật AI & giọng đọc VidSale
+          </p>
+          <h1
+            className="mt-2 text-2xl sm:text-3xl font-extrabold text-white"
+            style={{ textWrap: "balance" }}
+          >
+            Chọn người dẫn chuyện cho video của bạn
+          </h1>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowCreateModal(true)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#7C3AED] bg-[#7C3AED]/15 px-4 py-2.5 text-sm font-semibold text-[#DDD6FE] hover:bg-[#7C3AED]/25 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Plus className="h-4 w-4" />
+          <span>Tạo Nhân Vật Riêng Của Tôi</span>
+        </button>
+      </div>
+
+      {/* 6+ AI Avatars Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {avatars.map((avatar) => {
+          const isSelected = config.avatarId === avatar.id;
+          return (
+            <button
+              key={avatar.id}
+              type="button"
+              onClick={() => handleSelectAvatar(avatar)}
+              className={`group relative flex items-center gap-4 rounded-2xl border-2 p-4 text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] ${
+                isSelected
+                  ? "border-[#7C3AED] bg-[#1D1830]"
+                  : "border-[#262634] bg-[#121217] hover:border-[#3A3A4E]"
+              }`}
+            >
+              <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#2D2D3D]">
+                <AvatarVisual avatar={avatar} className="h-full w-full" />
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="truncate text-base font-bold text-white">
+                    {avatar.name}
+                  </h2>
+                  <span className="text-xs text-zinc-400 tabular-nums shrink-0">
+                    {avatar.age} tuổi
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-zinc-300 line-clamp-2">
+                  {avatar.description}
+                </p>
+                <p className="mt-2 text-xs font-medium text-[#EC4899] truncate">
+                  {avatar.voice}
+                </p>
+              </div>
+
+              <span
+                className={`absolute top-3 right-3 flex h-6 w-6 items-center justify-center rounded-full border transition-colors ${
+                  isSelected
+                    ? "border-[#7C3AED] bg-[#7C3AED] text-white"
+                    : "border-[#38384A] text-transparent"
+                }`}
+              >
+                <Check className="h-3.5 w-3.5" />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Voice Dropdown + Preview + Speed */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 border-t border-[#252532] pt-7">
+        <div>
+          <label className="block text-sm font-semibold text-white mb-2.5">
+            Chọn Giọng Đọc
+          </label>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <select
+              value={config.voice}
+              onChange={(e) =>
+                onChange({ ...config, voice: e.target.value as VoiceOption })
+              }
+              className="flex-1 rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-4 py-3 text-sm font-medium text-white focus:border-[#7C3AED] focus:outline-none"
+            >
+              {VOICE_OPTIONS.map((v) => (
+                <option key={v} value={v}>
+                  {v}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleTestVoice}
+              disabled={testingVoice}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#EC4899]/60 bg-[#EC4899]/15 px-5 py-3 text-sm font-semibold text-[#FBCFE8] hover:bg-[#EC4899]/25 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              {testingVoice ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : isPlayingSample ? (
+                <VolumeX className="h-4 w-4" />
+              ) : (
+                <Volume2 className="h-4 w-4" />
+              )}
+              <span>
+                {testingVoice
+                  ? "Đang tạo mẫu..."
+                  : isPlayingSample
+                    ? "Dừng Nghe"
+                    : "Nghe Thử"}
+              </span>
+            </button>
+          </div>
+          {voiceError && (
+            <p className="mt-2 text-xs text-amber-400">{voiceError}</p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-semibold text-white mb-2.5">
+            Chọn Tốc Độ Đọc
+          </label>
+          <div className="flex items-center gap-2 rounded-xl bg-[#101014] p-1.5 border border-[#242430]">
+            {SPEEDS.map((sp) => {
+              const active = config.speed === sp.id;
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  onClick={() => onChange({ ...config, speed: sp.id })}
+                  className={`flex-1 rounded-lg py-2.5 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? "bg-[#7C3AED] text-white"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  {sp.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Nav Buttons */}
+      <div className="flex items-center justify-between gap-4 border-t border-[#252532] pt-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex items-center gap-2 rounded-xl border border-[#2F2F3E] bg-[#1B1B24] px-5 py-3 text-sm font-semibold text-zinc-300 hover:text-white cursor-pointer whitespace-nowrap"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          <span>Quay Lại</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onNext}
+          className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] px-7 py-3 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer whitespace-nowrap active:scale-[0.98]"
+        >
+          <span>Sang Bước Tạo Kịch Bản & Video</span>
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Custom Avatar Popup Modal */}
+      {showCreateModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-avatar-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl border border-[#2E2E3D] bg-[#16161E] p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#252532] pb-4">
+              <h2 id="create-avatar-title" className="text-lg font-bold text-white">
+                Tạo Nhân Vật AI Riêng Của Bạn
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="rounded-lg p-1.5 text-zinc-400 hover:bg-[#23232F] hover:text-white cursor-pointer"
+                aria-label="Đóng"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateCustomAvatar} className="mt-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Tên nhân vật
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={customName}
+                    onChange={(e) => setCustomName(e.target.value)}
+                    placeholder="VD: Gia Hân, Hoàng Nam..."
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Tuổi
+                  </label>
+                  <input
+                    type="number"
+                    min={18}
+                    max={60}
+                    value={customAge}
+                    onChange={(e) => setCustomAge(e.target.value)}
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Giới tính
+                  </label>
+                  <select
+                    value={customGender}
+                    onChange={(e) => setCustomGender(e.target.value as "Nữ" | "Nam")}
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                  >
+                    <option value="Nữ">Nữ</option>
+                    <option value="Nam">Nam</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Kiểu tóc
+                  </label>
+                  <input
+                    type="text"
+                    value={customHair}
+                    onChange={(e) => setCustomHair(e.target.value)}
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Trang phục
+                  </label>
+                  <input
+                    type="text"
+                    value={customOutfit}
+                    onChange={(e) => setCustomOutfit(e.target.value)}
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                    Biểu cảm
+                  </label>
+                  <input
+                    type="text"
+                    value={customExpression}
+                    onChange={(e) => setCustomExpression(e.target.value)}
+                    className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                  Phong cách
+                </label>
+                <input
+                  type="text"
+                  value={customVibe}
+                  onChange={(e) => setCustomVibe(e.target.value)}
+                  className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#252532]">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateModal(false)}
+                  className="rounded-xl border border-[#2F2F3E] px-4 py-2.5 text-sm font-medium text-zinc-300 hover:text-white cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 cursor-pointer"
+                >
+                  Lưu Nhân Vật
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

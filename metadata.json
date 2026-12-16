@@ -1,0 +1,6 @@
+{
+  "name": "WeCan - AI Affiliate Video Maker",
+  "description": "Ai cũng có thể làm Affiliate - Không cần lộ mặt, không cần biết edit. Tạo video bán hàng gắn giỏ hàng Shopee & TikTok Shop bằng AI chỉ trong 3 phút.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
