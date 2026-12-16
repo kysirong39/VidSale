@@ -23,7 +23,11 @@ import type {
   VoiceOption,
 } from "../types";
 import { AD_TEMPLATE_HOOKS, DEFAULT_SCANNED_PRODUCT, buildDefaultScenes } from "../data/mockData";
-import { buildClientScannedProduct, postApiJson } from "../utils/clientApi";
+import {
+  buildClientScannedProductAsync,
+  postApiJson,
+  searchProductImagesClient,
+} from "../utils/clientApi";
 import { ProductVisual } from "./VisualAsset";
 
 interface ProductInputProps {
@@ -65,6 +69,7 @@ export function ProductInput({
   const [scanStage, setScanStage] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [searchingImages, setSearchingImages] = useState(false);
+  const [webSearchRound, setWebSearchRound] = useState(0);
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -144,8 +149,14 @@ export function ProductInput({
       let data: ScanApiPayload;
       if (apiRes.ok && apiRes.data.name) {
         data = apiRes.data;
+        // If backend returned fewer than 4 real images, automatically top up via browser Internet search!
+        const existingUrls = Array.isArray(data.verifiedImageUrls) ? data.verifiedImageUrls : [];
+        if (existingUrls.length < 4 && data.name) {
+          const clientTopUp = await searchProductImagesClient(data.name, 6, 0, existingUrls);
+          data = { ...data, verifiedImageUrls: clientTopUp };
+        }
       } else if (!apiRes.ok && apiRes.staticFallback) {
-        data = buildClientScannedProduct(trimmedLink);
+        data = await buildClientScannedProductAsync(trimmedLink);
       } else {
         const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
         throw new Error(errMsg || "Không thể quét thông tin từ đường dẫn này.");
@@ -157,8 +168,8 @@ export function ProductInput({
       }
 
       const elapsed = Date.now() - startTime;
-      if (elapsed < 2200) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2200 - elapsed));
+      if (elapsed < 1800) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1800 - elapsed));
       }
 
       const variant: NonNullable<ProductMediaItem["artVariant"]> = data.artVariant || "tech";
@@ -247,25 +258,27 @@ export function ProductInput({
     if (!product || !product.name.trim() || searchingImages) return;
     setSearchingImages(true);
     setScanError(null);
+    const nextRound = webSearchRound + 1;
+    setWebSearchRound(nextRound);
     try {
       const apiRes = await postApiJson<{ images?: string[]; error?: string }>(
         "/api/search-images",
         { query: product.name.trim() }
       );
-      if (!apiRes.ok) {
-        if (apiRes.staticFallback) {
-          setScanError(
-            "Chế độ web tĩnh trên GitHub Pages không chạy máy chủ tìm ảnh tự động. Hãy bấm 'Tải ảnh từ máy' để đưa ảnh sản phẩm thật của bạn vào video!"
-          );
-          return;
-        }
-        throw new Error(apiRes.error || "Không tìm thấy ảnh mới.");
+
+      let urls: string[] = [];
+      if (apiRes.ok && Array.isArray(apiRes.data.images) && apiRes.data.images.length > 0) {
+        urls = apiRes.data.images;
+      } else {
+        // Static GitHub Pages OR empty backend result -> fetch crisp real product images directly from Internet
+        urls = await searchProductImagesClient(product.name.trim(), 6, nextRound);
       }
-      const urls = apiRes.data.images || [];
+
       if (urls.length === 0) {
         setScanError("Không tìm thấy ảnh mới phù hợp từ Internet cho tên sản phẩm này. Bạn có thể tải ảnh thật từ máy.");
         return;
       }
+
       onChangeProduct({
         ...product,
         images: product.images.map((img, idx) => ({

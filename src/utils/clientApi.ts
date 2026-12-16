@@ -476,11 +476,242 @@ export interface ClientScanResult {
   hashtags: string[];
 }
 
-export function buildClientScannedProduct(rawUrl: string): ClientScanResult {
-  const decodedName = decodeProductNameFromUrl(rawUrl) || "Sản Phẩm Hot Trend Shopee";
-  const profile = classifyProductProfile(decodedName);
+function isDirectImageUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
+    return /\.(jpe?g|png|webp|avif)(\?.*)?$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isGenericWallTitle(title?: string | null): boolean {
+  if (!title) return true;
+  const lower = title.toLowerCase();
+  return (
+    title.trim().length < 4 ||
+    lower.includes("login required") ||
+    lower.includes("đăng nhập") ||
+    lower.includes("just a moment") ||
+    lower.includes("access denied") ||
+    lower.includes("shopee việt nam | hot deals") ||
+    lower.includes("shopee việt nam | mua và bán") ||
+    lower === "shopee" ||
+    lower === "tiktok" ||
+    lower === "tiktok shop"
+  );
+}
+
+/**
+ * Extracts real og:image / title / description directly from a supplied product link
+ * using CORS-friendly Microlink API (works natively on static GitHub Pages).
+ */
+async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
+  title?: string;
+  description?: string;
+  imageUrls: string[];
+}> {
+  const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  if (isDirectImageUrl(normalized)) {
+    return { imageUrls: [normalized] };
+  }
+
+  // Only attempt metadata fetch for real http(s) URLs with a domain
+  if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalized)) {
+    return { imageUrls: [] };
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3800);
+  try {
+    const resp = await fetch(
+      `https://api.microlink.io/?url=${encodeURIComponent(normalized)}`,
+      { signal: controller.signal }
+    );
+    if (!resp.ok) return { imageUrls: [] };
+    const json = (await resp.json()) as {
+      status?: string;
+      data?: {
+        title?: string | null;
+        description?: string | null;
+        image?: { url?: string | null; type?: string | null } | null;
+      };
+    };
+    if (json.status !== "success" || !json.data) return { imageUrls: [] };
+
+    const imageUrls: string[] = [];
+    const imgUrl = json.data.image?.url;
+    const imgType = (json.data.image?.type || "").toLowerCase();
+    if (
+      imgUrl &&
+      /^https:\/\//i.test(imgUrl) &&
+      imgType !== "svg" &&
+      !imgUrl.toLowerCase().includes(".svg") &&
+      !imgUrl.toLowerCase().includes("favicon")
+    ) {
+      imageUrls.push(imgUrl);
+    }
+
+    const cleanTitle = !isGenericWallTitle(json.data.title)
+      ? (json.data.title || "").trim()
+      : undefined;
+    const cleanDesc =
+      json.data.description && !isGenericWallTitle(json.data.description)
+        ? json.data.description.trim()
+        : undefined;
+
+    return {
+      title: cleanTitle,
+      description: cleanDesc,
+      imageUrls,
+    };
+  } catch {
+    return { imageUrls: [] };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+const CLIENT_SEARCH_ANGLES = [
+  "",
+  "ảnh thật",
+  "chính hãng",
+  "review",
+  "cận cảnh",
+  "thực tế",
+  "chi tiết",
+  "màu sắc",
+  "sử dụng",
+  "shopee",
+  "mở hộp",
+  "product",
+];
+
+/**
+ * Searches real crisp 800x800 product photos directly from the browser (works on GitHub Pages!)
+ * using CORS-enabled Bing image CDN with byte-fingerprint deduplication.
+ */
+export async function searchProductImagesClient(
+  productQuery: string,
+  limit = 6,
+  seedOffset = 0,
+  priorityUrls: string[] = []
+): Promise<string[]> {
+  const cleanQuery = productQuery.trim();
+  const results: string[] = [];
+  const seenUrls = new Set<string>();
+  const seenFingerprints = new Set<string>();
+
+  for (const pUrl of priorityUrls) {
+    if (pUrl && !seenUrls.has(pUrl)) {
+      seenUrls.add(pUrl);
+      results.push(pUrl);
+      if (results.length >= limit) return results;
+    }
+  }
+
+  if (!cleanQuery) return results;
+
+  // Pick 10 varied angle queries rotated by seedOffset so clicking "Tìm lại ảnh Internet" yields fresh photos
+  const totalAngles = CLIENT_SEARCH_ANGLES.length;
+  const candidateQueries: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const angle = CLIENT_SEARCH_ANGLES[(i + seedOffset * 3) % totalAngles];
+    candidateQueries.push(angle ? `${cleanQuery} ${angle}` : cleanQuery);
+  }
+
+  const verified = await Promise.all(
+    candidateQueries.map(async (q, idx) => {
+      const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
+        q
+      )}&w=800&h=800&c=7&rs=1&p=0`;
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 4200);
+      try {
+        const resp = await fetch(url, { signal: controller.signal });
+        if (!resp.ok) return null;
+        const ct = (resp.headers.get("content-type") || "").toLowerCase();
+        if (!ct.startsWith("image/") || ct.includes("svg")) return null;
+        const buf = await resp.arrayBuffer();
+        if (buf.byteLength < 5000) return null;
+        const bytes = new Uint8Array(buf);
+        const fingerprint = `${bytes.length}-${bytes[120] || 0}-${bytes[512] || 0}-${
+          bytes[Math.min(bytes.length - 1, 1400)] || 0
+        }`;
+        return { url, fingerprint };
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })
+  );
+
+  for (const item of verified) {
+    if (!item) continue;
+    if (seenFingerprints.has(item.fingerprint) || seenUrls.has(item.url)) continue;
+    seenFingerprints.add(item.fingerprint);
+    seenUrls.add(item.url);
+    results.push(item.url);
+    if (results.length >= limit) break;
+  }
+
+  // Fallback: even if CORS fetch timed out under strict networks, direct <img> URLs still load cleanly
+  if (results.length === 0) {
+    for (let i = 0; i < Math.min(limit, candidateQueries.length); i++) {
+      results.push(
+        `https://tse${(i % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
+          candidateQueries[i]
+        )}&w=800&h=800&c=7&rs=1&p=0`
+      );
+    }
+  }
+
+  return results.slice(0, limit);
+}
+
+export async function buildClientScannedProductAsync(rawUrl: string): Promise<ClientScanResult> {
+  const urlDecodedName = decodeProductNameFromUrl(rawUrl);
+
+  // Run direct link metadata extraction and early internet photo search in parallel
+  const linkMetaPromise = extractFromSuppliedUrlClient(rawUrl);
+  const earlyImagesPromise = urlDecodedName
+    ? searchProductImagesClient(urlDecodedName, 6, 0)
+    : Promise.resolve<string[]>([]);
+
+  const [linkMeta, earlyImages] = await Promise.all([linkMetaPromise, earlyImagesPromise]);
+
+  const resolvedName = (
+    urlDecodedName ||
+    linkMeta.title ||
+    "Sản Phẩm Hot Trend Shopee"
+  )
+    .replace(/\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki).*$/i, "")
+    .trim();
+
+  const profile = classifyProductProfile(resolvedName);
+
+  // Merge direct photos from the supplied URL + crisp Internet search photos (up to 6 unique images)
+  let verifiedImageUrls: string[] = [];
+  if (earlyImages.length > 0 || linkMeta.imageUrls.length > 0) {
+    const merged = [...linkMeta.imageUrls, ...earlyImages];
+    const dedup = Array.from(new Set(merged)).slice(0, 6);
+    if (dedup.length >= 4) {
+      verifiedImageUrls = dedup;
+    } else {
+      verifiedImageUrls = await searchProductImagesClient(resolvedName, 6, 0, dedup);
+    }
+  } else {
+    verifiedImageUrls = await searchProductImagesClient(
+      resolvedName,
+      6,
+      0,
+      profile.bundledUrls || []
+    );
+  }
+
   const script = buildClientGeneratedScript({
-    productName: decodedName,
+    productName: resolvedName,
     price: profile.price,
     originalPrice: profile.originalPrice,
     soldCount: profile.soldCount,
@@ -494,7 +725,7 @@ export function buildClientScannedProduct(rawUrl: string): ClientScanResult {
 
   return {
     link: rawUrl,
-    name: decodedName,
+    name: resolvedName,
     price: profile.price,
     originalPrice: profile.originalPrice,
     soldCount: profile.soldCount,
@@ -502,10 +733,12 @@ export function buildClientScannedProduct(rawUrl: string): ClientScanResult {
     reviewCount: profile.reviewCount,
     category: profile.category,
     artVariant: profile.artVariant,
-    description: `${decodedName} thuộc nhóm ${profile.category.toLowerCase()} đang bán chạy với ${profile.soldCount} lượt bán và ${profile.rating} sao đánh giá.`,
+    description:
+      linkMeta.description ||
+      `${resolvedName} thuộc nhóm ${profile.category.toLowerCase()} đang bán chạy với ${profile.soldCount} lượt bán và ${profile.rating} sao đánh giá.`,
     benefits: profile.benefits,
     imageLabels: profile.imageLabels,
-    verifiedImageUrls: profile.bundledUrls || [],
+    verifiedImageUrls,
     recommendedStyle: profile.recommendedStyle,
     recommendedTone: profile.recommendedTone,
     recommendedVoice: profile.recommendedVoice,

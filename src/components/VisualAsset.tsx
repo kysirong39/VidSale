@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AIAvatar, ProductMediaItem } from "../types";
 
 interface ProductVisualProps {
@@ -21,6 +21,10 @@ export function ProductVisual({
   className = "w-full h-full",
 }: ProductVisualProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
 
   if (imageUrl && !imgFailed) {
     if (fit === "studio") {

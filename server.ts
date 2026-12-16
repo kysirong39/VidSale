@@ -233,9 +233,137 @@ async function verifyCrispImageUrl(url: string): Promise<boolean> {
   }
 }
 
+async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<string[]> {
+  if (!isSafeExternalHttpsUrl(rawUrl)) return [];
+  // Direct image link supplied by user
+  if (/\.(jpe?g|png|webp|avif)(\?.*)?$/i.test(rawUrl)) {
+    const ok = await verifyCrispImageUrl(rawUrl);
+    return ok ? [rawUrl] : [];
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3800);
+  try {
+    const resp = await fetch(rawUrl, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+      },
+    });
+    if (!resp.ok) return [];
+    const ct = (resp.headers.get("content-type") || "").toLowerCase();
+    if (ct.startsWith("image/") && !ct.includes("svg")) {
+      return [rawUrl];
+    }
+    if (!ct.includes("text/html")) return [];
+
+    const html = (await resp.text()).slice(0, 450_000);
+    const baseUrl = resp.url || rawUrl;
+    const candidates: string[] = [];
+    const seen = new Set<string>();
+
+    const pushCandidate = (maybeUrl?: string | null) => {
+      if (!maybeUrl) return;
+      const cleaned = maybeUrl.trim().replace(/&amp;/g, "&");
+      if (!cleaned || cleaned.startsWith("data:")) return;
+      try {
+        const abs = new URL(cleaned, baseUrl).href;
+        const lower = abs.toLowerCase();
+        if (
+          !isSafeExternalHttpsUrl(abs) ||
+          seen.has(abs) ||
+          lower.endsWith(".svg") ||
+          lower.endsWith(".gif") ||
+          lower.includes("favicon") ||
+          lower.includes("logo") ||
+          lower.includes("avatar") ||
+          lower.includes("sprite") ||
+          lower.includes("placeholder") ||
+          lower.includes("digicert")
+        ) {
+          return;
+        }
+        seen.add(abs);
+        candidates.push(abs);
+      } catch {
+        // ignore invalid relative URL
+      }
+    };
+
+    // 1. OpenGraph & Twitter meta images
+    const metaMatches = [
+      ...html.matchAll(
+        /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]+content=["']([^"']+)["']/gi
+      ),
+      ...html.matchAll(
+        /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["']/gi
+      ),
+    ];
+    for (const m of metaMatches) pushCandidate(m[1]);
+
+    // 2. JSON-LD Product schema images
+    const ldBlocks = [
+      ...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
+    ];
+    for (const block of ldBlocks) {
+      try {
+        const parsed = JSON.parse(block[1].trim());
+        const nodes = Array.isArray(parsed) ? parsed : [parsed];
+        for (const node of nodes) {
+          const imgField = node?.image || node?.images;
+          if (typeof imgField === "string") pushCandidate(imgField);
+          else if (Array.isArray(imgField)) {
+            for (const entry of imgField) {
+              if (typeof entry === "string") pushCandidate(entry);
+              else if (entry && typeof entry.url === "string") pushCandidate(entry.url);
+            }
+          } else if (imgField && typeof imgField.url === "string") {
+            pushCandidate(imgField.url);
+          }
+        }
+      } catch {
+        // ignore malformed JSON-LD
+      }
+    }
+
+    // 3. High-res product <img> tags
+    const imgTags = [
+      ...html.matchAll(/<img[^>]+(?:data-src|data-lazy-src|src)=["'](https?:\/\/[^"']+)["']/gi),
+    ];
+    for (const m of imgTags) {
+      pushCandidate(m[1]);
+      if (candidates.length >= 14) break;
+    }
+
+    if (candidates.length === 0) return [];
+
+    const checks = await Promise.all(
+      candidates.slice(0, 12).map(async (url) => ({
+        url,
+        ok: await verifyCrispImageUrl(url),
+      }))
+    );
+    return checks
+      .filter((c) => c.ok)
+      .map((c) => c.url)
+      .slice(0, limit);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promise<string[]> {
   const cleanQuery = productQuery.trim();
   if (!cleanQuery) return [];
+
+  const verifiedRaw: string[] = [];
+  const seenRaw = new Set<string>();
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5500);
@@ -253,60 +381,85 @@ async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promis
         "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
       },
     });
-    if (!resp.ok) return [];
-    const html = await resp.text();
-
-    // Extract high-res murl candidates from Bing image results
-    const rawMatches = [...html.matchAll(/murl&quot;:&quot;(https:\/\/[^&]+?)&quot;/g)].map(
-      (m) => m[1].replace(/&amp;/g, "&")
-    );
-
-    const uniqueCandidates: string[] = [];
-    const seen = new Set<string>();
-    for (const candidate of rawMatches) {
-      if (seen.has(candidate)) continue;
-      if (!isSafeExternalHttpsUrl(candidate)) continue;
-      // Skip watermarked stock, tiny logos, banners, and animated gifs
-      const lower = candidate.toLowerCase();
-      if (
-        lower.endsWith(".gif") ||
-        lower.includes(".gif?") ||
-        lower.includes("shutterstock") ||
-        lower.includes("gettyimages") ||
-        lower.includes("istockphoto") ||
-        lower.includes("alamy") ||
-        lower.includes("logo") ||
-        lower.includes("favicon")
-      ) {
-        continue;
-      }
-      seen.add(candidate);
-      uniqueCandidates.push(candidate);
-      if (uniqueCandidates.length >= 16) break;
-    }
-
-    // Verify top candidates concurrently so every returned image is guaranteed sharp & loadable
-    const checks = await Promise.all(
-      uniqueCandidates.map(async (url) => ({
-        url,
-        ok: await verifyCrispImageUrl(url),
-      }))
-    );
-
-    const verified = checks.filter((c) => c.ok).map((c) => c.url);
-    return verified
-      .slice(0, limit)
-      .map(
-        (u) =>
-          `/api/image-proxy?url=${encodeURIComponent(u)}&clean=1&product=${encodeURIComponent(
-            cleanQuery
-          )}`
+    if (resp.ok) {
+      const html = await resp.text();
+      // Extract high-res murl candidates from Bing image results
+      const rawMatches = [...html.matchAll(/murl&quot;:&quot;(https:\/\/[^&]+?)&quot;/g)].map(
+        (m) => m[1].replace(/&amp;/g, "&")
       );
+
+      const uniqueCandidates: string[] = [];
+      const seen = new Set<string>();
+      for (const candidate of rawMatches) {
+        if (seen.has(candidate)) continue;
+        if (!isSafeExternalHttpsUrl(candidate)) continue;
+        const lower = candidate.toLowerCase();
+        if (
+          lower.endsWith(".gif") ||
+          lower.includes(".gif?") ||
+          lower.includes("shutterstock") ||
+          lower.includes("gettyimages") ||
+          lower.includes("istockphoto") ||
+          lower.includes("alamy") ||
+          lower.includes("logo") ||
+          lower.includes("favicon")
+        ) {
+          continue;
+        }
+        seen.add(candidate);
+        uniqueCandidates.push(candidate);
+        if (uniqueCandidates.length >= 16) break;
+      }
+
+      const checks = await Promise.all(
+        uniqueCandidates.map(async (url) => ({
+          url,
+          ok: await verifyCrispImageUrl(url),
+        }))
+      );
+      for (const c of checks) {
+        if (c.ok && !seenRaw.has(c.url)) {
+          seenRaw.add(c.url);
+          verifiedRaw.push(c.url);
+        }
+      }
+    }
   } catch {
-    return [];
+    // Fall through to Bing CDN top-up below
   } finally {
     clearTimeout(timer);
   }
+
+  // Top up with crisp 800x800 Bing CDN product images if HTML search yielded fewer than `limit`
+  if (verifiedRaw.length < limit) {
+    const angles = ["", "ảnh thật", "chính hãng", "review", "cận cảnh", "thực tế", "chi tiết", "shopee"];
+    const topUpChecks = await Promise.all(
+      angles.map(async (suffix, idx) => {
+        const q = suffix ? `${cleanQuery} ${suffix}` : cleanQuery;
+        const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
+          q
+        )}&w=800&h=800&c=7&rs=1&p=0`;
+        const ok = await verifyCrispImageUrl(url);
+        return ok ? url : null;
+      })
+    );
+    for (const u of topUpChecks) {
+      if (u && !seenRaw.has(u)) {
+        seenRaw.add(u);
+        verifiedRaw.push(u);
+        if (verifiedRaw.length >= limit) break;
+      }
+    }
+  }
+
+  return verifiedRaw
+    .slice(0, limit)
+    .map(
+      (u) =>
+        `/api/image-proxy?url=${encodeURIComponent(u)}&clean=1&product=${encodeURIComponent(
+          cleanQuery
+        )}`
+    );
 }
 
 async function createServer() {
@@ -465,7 +618,8 @@ async function createServer() {
       const resolvedUrl = await resolveShortUrl(trimmedUrl);
       const decodedTitle = decodeProductNameFromUrl(resolvedUrl) || decodeProductNameFromUrl(trimmedUrl);
 
-      // Kick off internet image search immediately in parallel if we have a decoded title!
+      // Extract real photos directly from the supplied URL + search Internet in parallel!
+      const directPageImagesPromise = extractImagesFromProductPage(resolvedUrl, 6);
       const earlyImageSearchPromise = decodedTitle
         ? searchProductImagesOnWeb(decodedTitle, 6)
         : Promise.resolve<string[]>([]);
@@ -631,11 +785,24 @@ async function createServer() {
 
       const finalName = parsed.name?.trim() || decodedTitle || "Sản phẩm Shopee";
 
-      // Resolve parallel image search, or search now using Gemini's extracted name if URL had no slug
-      let verifiedImageUrls = await earlyImageSearchPromise;
-      if (verifiedImageUrls.length === 0 && finalName) {
-        verifiedImageUrls = await searchProductImagesOnWeb(finalName, 6);
+      // Merge images extracted directly from the supplied URL + Internet search photos (up to 6 crisp photos)
+      const [directRawImages, earlyWebImages] = await Promise.all([
+        directPageImagesPromise,
+        earlyImageSearchPromise,
+      ]);
+      const proxiedDirectImages = directRawImages.map(
+        (u) =>
+          `/api/image-proxy?url=${encodeURIComponent(u)}&clean=1&product=${encodeURIComponent(
+            finalName
+          )}`
+      );
+      let webImages = earlyWebImages;
+      if (proxiedDirectImages.length + webImages.length < 6 && finalName) {
+        webImages = await searchProductImagesOnWeb(finalName, 6);
       }
+      const verifiedImageUrls = Array.from(
+        new Set([...proxiedDirectImages, ...webImages])
+      ).slice(0, 6);
 
       const allowedVariants = new Set(["sports", "tech", "fashion", "home", "beauty", "baby"]);
       const artVariant =
