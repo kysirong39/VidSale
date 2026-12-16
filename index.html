@@ -17,18 +17,6 @@
   <body class="bg-[#0F0F0F] text-white antialiased selection:bg-[#7C3AED] selection:text-white">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script>
-      (function () {
-        var rawScript = document.querySelector('script[src="/src/main.tsx"]');
-        var host = window.location.hostname.toLowerCase();
-        var isGhPages = host.endsWith('.github.io') || host === 'github.io';
-        if (rawScript && isGhPages) {
-          var boot = document.createElement('script');
-          boot.src = './docs/gh-boot.js';
-          document.body.appendChild(boot);
-        }
-      })();
-    </script>
   </body>
 </html>
 
