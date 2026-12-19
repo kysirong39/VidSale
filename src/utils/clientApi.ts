@@ -749,8 +749,126 @@ export async function buildClientScannedProductAsync(rawUrl: string): Promise<Cl
   };
 }
 
+function splitVietnameseTtsChunksClient(input: string, maxLen = 175): string[] {
+  const cleaned = input.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+
+  const rawParts = cleaned
+    .split(/(?<=[.!?;,\n])\s+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const chunks: string[] = [];
+  let current = "";
+
+  for (const part of rawParts) {
+    if (part.length > maxLen) {
+      if (current) {
+        chunks.push(current);
+        current = "";
+      }
+      const words = part.split(" ");
+      let buf = "";
+      for (const w of words) {
+        if ((buf + " " + w).trim().length > maxLen) {
+          if (buf) chunks.push(buf);
+          buf = w;
+        } else {
+          buf = (buf + " " + w).trim();
+        }
+      }
+      if (buf) chunks.push(buf);
+    } else if ((current + " " + part).trim().length > maxLen) {
+      if (current) chunks.push(current);
+      current = part;
+    } else {
+      current = (current + " " + part).trim();
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binary = window.atob(base64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return window.btoa(binary);
+}
+
 /**
- * Browser Web Speech API helper for Vietnamese playback on static hosting (GitHub Pages).
+ * Synthesizes real Vietnamese MP3 voiceover directly in the browser (CORS-enabled)
+ * so BOTH live preview AND downloaded HD videos have crisp Vietnamese speech even on static GitHub Pages!
+ */
+export async function synthesizeVietnameseTtsClient(
+  text: string,
+  voiceLabel: VoiceOption
+): Promise<{ audioBase64: string; mimeType: string; chunkByteArrays: Uint8Array[] } | null> {
+  const chunks = splitVietnameseTtsChunksClient(text, 175);
+  if (chunks.length === 0) return null;
+
+  // TikTok Vietnamese neural voices: BV074_streaming (Female), BV075_streaming (Male)
+  const voiceCode = voiceLabel.includes("Nam") ? "BV075_streaming" : "BV074_streaming";
+  const chunkByteArrays: Uint8Array[] = [];
+
+  for (const chunk of chunks) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8500);
+    try {
+      const resp = await fetch("https://ottsy.weilbyte.dev/api/generation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: chunk,
+          voice: voiceCode,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) return null;
+      const json = (await resp.json()) as { success?: boolean; data?: string | null };
+      if (!json.success || !json.data) return null;
+      const bytes = base64ToUint8Array(json.data);
+      if (bytes.byteLength < 256) return null;
+      chunkByteArrays.push(bytes);
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  if (chunkByteArrays.length === 0) return null;
+
+  const totalBytes = chunkByteArrays.reduce((sum, arr) => sum + arr.byteLength, 0);
+  const merged = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const arr of chunkByteArrays) {
+    merged.set(arr, offset);
+    offset += arr.byteLength;
+  }
+
+  return {
+    audioBase64: uint8ArrayToBase64(merged),
+    mimeType: "audio/mpeg",
+    chunkByteArrays,
+  };
+}
+
+/**
+ * Browser Web Speech API helper for Vietnamese playback fallback when offline.
  */
 export function speakWithBrowserSpeech(
   text: string,

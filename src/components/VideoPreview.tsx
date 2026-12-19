@@ -36,7 +36,11 @@ import {
   getActiveSubtitleState,
 } from "../utils/subtitleSync";
 import { exportAffiliateVideo } from "../utils/videoExporter";
-import { isLikelyStaticHost, postApiJson, speakWithBrowserSpeech } from "../utils/clientApi";
+import {
+  postApiJson,
+  speakWithBrowserSpeech,
+  synthesizeVietnameseTtsClient,
+} from "../utils/clientApi";
 import { AvatarVisual, ProductVisual } from "./VisualAsset";
 
 interface VideoPreviewProps {
@@ -197,17 +201,26 @@ export function VideoPreview({
           voiceLabel: sceneVoice,
           speed: readingSpeed,
         });
-        if (!apiRes.ok || !apiRes.data.audioBase64) {
-          const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
-          throw new Error(
-            apiRes.staticFallback
-              ? "STATIC_HOST"
-              : errMsg || "Không thể tạo giọng đọc AI cho cảnh này."
-          );
+        if (apiRes.ok && apiRes.data.audioBase64) {
+          const dataUrl = `data:${apiRes.data.mimeType || "audio/wav"};base64,${apiRes.data.audioBase64}`;
+          audioCacheRef.current.set(cacheKey, dataUrl);
+          return dataUrl;
         }
-        const dataUrl = `data:${apiRes.data.mimeType || "audio/wav"};base64,${apiRes.data.audioBase64}`;
-        audioCacheRef.current.set(cacheKey, dataUrl);
-        return dataUrl;
+
+        // Static GitHub Pages or backend TTS fallback: synthesize real Vietnamese MP3 directly in browser
+        const clientTts = await synthesizeVietnameseTtsClient(text, sceneVoice);
+        if (clientTts?.audioBase64) {
+          const dataUrl = `data:${clientTts.mimeType};base64,${clientTts.audioBase64}`;
+          audioCacheRef.current.set(cacheKey, dataUrl);
+          return dataUrl;
+        }
+
+        const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
+        throw new Error(
+          apiRes.staticFallback
+            ? "STATIC_HOST"
+            : errMsg || "Không thể tạo giọng đọc AI cho cảnh này."
+        );
       })();
 
       inflightTtsRef.current.set(cacheKey, reqPromise);
@@ -295,12 +308,6 @@ export function VideoPreview({
     };
 
     const runAudioScene = async () => {
-      if (isLikelyStaticHost()) {
-        setIsLoadingAudio(false);
-        speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 5);
-        return;
-      }
-
       try {
         setIsLoadingAudio(true);
         const audioUrl = await fetchSceneAudioUrl(currentScene);
@@ -703,21 +710,6 @@ export function VideoPreview({
                 </div>
               )}
             </div>
-
-            {/* Subtle Scene Caption Tag right under product card */}
-            {currentScene && (
-              <div className="mt-2 flex items-center justify-center gap-2 text-[10px] font-semibold text-zinc-300">
-                <span className="font-mono tabular-nums text-[#C4B5FD]">
-                  {currentScene.timeRange}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span className="truncate max-w-[200px]">
-                  {currentScene.isUserRealClip
-                    ? "Cảnh Thật - Của Bạn"
-                    : currentImage?.label || currentScene.label}
-                </span>
-              </div>
-            )}
           </div>
 
           {/* LOWER-THIRD SINGLE-LINE DYNAMIC SUBTITLE (Strictly 1 line per spoken phrase, synced with voice!) */}

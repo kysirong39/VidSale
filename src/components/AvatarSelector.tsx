@@ -15,7 +15,11 @@ import type {
   ReadingSpeed,
   VoiceOption,
 } from "../types";
-import { postApiJson, speakWithBrowserSpeech } from "../utils/clientApi";
+import {
+  postApiJson,
+  speakWithBrowserSpeech,
+  synthesizeVietnameseTtsClient,
+} from "../utils/clientApi";
 import { AvatarVisual } from "./VisualAsset";
 
 interface AvatarSelectorProps {
@@ -100,12 +104,21 @@ export function AvatarSelector({
         speed: config.speed,
       });
 
+      let playableDataUrl: string | null = null;
       if (apiRes.ok && apiRes.data.audioBase64) {
-        const audioUrl = `data:${apiRes.data.mimeType || "audio/mpeg"};base64,${apiRes.data.audioBase64}`;
-        const audio = new Audio(audioUrl);
+        playableDataUrl = `data:${apiRes.data.mimeType || "audio/mpeg"};base64,${apiRes.data.audioBase64}`;
+      } else {
+        const clientTts = await synthesizeVietnameseTtsClient(sampleText, config.voice);
+        if (clientTts?.audioBase64) {
+          playableDataUrl = `data:${clientTts.mimeType};base64,${clientTts.audioBase64}`;
+        }
+      }
+
+      if (playableDataUrl) {
+        const audio = new Audio(playableDataUrl);
         audio.volume = 1;
         audio.playbackRate =
-          config.speed === "fast" ? 1.16 : config.speed === "slow" ? 0.92 : 1.04;
+          config.speed === "fast" ? 1.15 : config.speed === "slow" ? 0.92 : 1.03;
         audioRef.current = audio;
         audio.onended = () => setIsPlayingSample(false);
         audio.onerror = () => {
@@ -117,7 +130,7 @@ export function AvatarSelector({
         return;
       }
 
-      // Static host fallback (GitHub Pages): use browser Vietnamese Web Speech API
+      // Offline fallback: browser Vietnamese Web Speech API
       const spoken = speakWithBrowserSpeech(sampleText, config.voice, config.speed, {
         onEnd: () => setIsPlayingSample(false),
         onError: () => setIsPlayingSample(false),
