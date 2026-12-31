@@ -1,11 +1,18 @@
 import type {
+  PrimaryVideoFormat,
   ProductMediaItem,
   ReadingSpeed,
   ScriptTone,
+  SourcePlatform,
   VideoStyleType,
   VoiceOption,
 } from "../types";
-import { IMG_PANTS_DETAIL, IMG_PANTS_MAIN, IMG_PANTS_STREET } from "../data/mockData";
+import {
+  IMG_PANTS_DETAIL,
+  IMG_PANTS_MAIN,
+  IMG_PANTS_STREET,
+  normalizeVideoFormat,
+} from "../data/mockData";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
@@ -41,7 +48,7 @@ export type ApiCallResult<T> =
 export async function postApiJson<T>(
   path: string,
   body: unknown,
-  timeoutMs = 20000
+  timeoutMs = 24000
 ): Promise<ApiCallResult<T>> {
   if (isLikelyStaticHost()) {
     return { ok: false, staticFallback: true };
@@ -61,7 +68,6 @@ export async function postApiJson<T>(
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     const isJson = contentType.includes("application/json");
 
-    // Static hosts (GitHub Pages / Netlify / Vercel static) return 404 or 405 HTML for /api/*
     if ((res.status === 404 || res.status === 405) && !isJson) {
       detectedStaticHost = true;
       return { ok: false, staticFallback: true };
@@ -96,10 +102,133 @@ export async function postApiJson<T>(
 }
 
 /* -------------------------------------------------------------------------- */
-/* Client-side smart Shopee / TikTok Shop link parser & script fallback       */
+/* Multi-Platform Source Detection (Shopee, TikTok, YouTube, Facebook, Web)   */
 /* -------------------------------------------------------------------------- */
 
-function decodeProductNameFromUrl(rawUrl: string): string | null {
+export function detectSourcePlatform(input: string): SourcePlatform {
+  const trimmed = input.trim();
+  if (!trimmed) return "manual";
+
+  const hasUrlShape =
+    /^https?:\/\//i.test(trimmed) ||
+    /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(trimmed);
+
+  if (!hasUrlShape) return "manual";
+
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const host = new URL(normalized).hostname.toLowerCase();
+
+    if (host.includes("shopee.") || host.includes("shp.ee")) return "shopee";
+    if (host.includes("tiktok.com") || host.includes("tiktokv.com")) return "tiktok";
+    if (host.includes("youtube.com") || host.includes("youtu.be")) return "youtube";
+    if (
+      host.includes("facebook.com") ||
+      host.includes("fb.watch") ||
+      host.includes("fb.com") ||
+      host.includes("m.facebook.com")
+    ) {
+      return "facebook";
+    }
+    return "web";
+  } catch {
+    return "manual";
+  }
+}
+
+export function extractYouTubeVideoId(rawUrl: string): string | null {
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const u = new URL(normalized);
+    const host = u.hostname.toLowerCase();
+    if (host.includes("youtu.be")) {
+      const id = u.pathname.split("/").filter(Boolean)[0];
+      return id && /^[a-zA-Z0-9_-]{8,15}$/.test(id) ? id : null;
+    }
+    if (host.includes("youtube.com")) {
+      const vParam = u.searchParams.get("v");
+      if (vParam && /^[a-zA-Z0-9_-]{8,15}$/.test(vParam)) return vParam;
+      const parts = u.pathname.split("/").filter(Boolean);
+      const markerIdx = parts.findIndex((p) => ["shorts", "embed", "live", "v"].includes(p));
+      if (markerIdx !== -1 && parts[markerIdx + 1]) {
+        const candidate = parts[markerIdx + 1];
+        return /^[a-zA-Z0-9_-]{8,15}$/.test(candidate) ? candidate : null;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+const NEWS_HOST_PATTERNS = [
+  "vnexpress",
+  "tuoitre",
+  "thanhnien",
+  "dantri",
+  "vietnamnet",
+  "cafef",
+  "cafebiz",
+  "genk",
+  "kenh14",
+  "baomoi",
+  "znews",
+  "zingnews",
+  "tinhte",
+  "vtv.vn",
+  "vov.vn",
+  "nguoiduatin",
+  "laodong",
+  "bbc.",
+  "reuters.",
+  "cnn.",
+  "techcrunch",
+  "theverge",
+  "bloomberg",
+];
+
+export function recommendFormatForSource(
+  platform: SourcePlatform,
+  url: string,
+  title = ""
+): PrimaryVideoFormat {
+  const lowerUrl = url.toLowerCase();
+  const lowerTitle = title.toLowerCase();
+
+  if (platform === "shopee") return "affiliate";
+  if (platform === "youtube") {
+    if (/(review|đánh giá|mở hộp|unbox|trên tay)/i.test(lowerTitle)) return "review";
+    if (/(tin tức|thời sự|bản tin|nóng|cập nhật)/i.test(lowerTitle)) return "news";
+    return "summary";
+  }
+  if (platform === "tiktok") {
+    if (/(shop|mua|deal|sale|giỏ hàng|affiliate)/i.test(`${lowerUrl} ${lowerTitle}`)) return "affiliate";
+    if (/(tin|nóng|drama|bản tin)/i.test(lowerTitle)) return "news";
+    return "review";
+  }
+  if (platform === "facebook") {
+    if (/(tin|báo|thời sự|cập nhật)/i.test(lowerTitle)) return "news";
+    if (/(review|đánh giá)/i.test(lowerTitle)) return "review";
+    return "sales";
+  }
+  if (platform === "web") {
+    if (NEWS_HOST_PATTERNS.some((p) => lowerUrl.includes(p))) return "news";
+    if (/(lazada|tiki|sendo|hasaki|cellphones|thegioididong|fptshop|dienmayxanh)/i.test(lowerUrl)) {
+      return "affiliate";
+    }
+    if (/(tin tức|bản tin|thời sự|công bố|ra mắt|chính thức)/i.test(lowerTitle)) return "news";
+    return "summary";
+  }
+
+  // Manual text input
+  if (/(tin nóng|bản tin|thời sự|sự kiện|cập nhật)/i.test(lowerTitle)) return "news";
+  if (/(tóm tắt|bài học|sách|podcast|hướng dẫn|nguyên tắc)/i.test(lowerTitle)) return "summary";
+  if (/(review|đánh giá|mở hộp|trên tay)/i.test(lowerTitle)) return "review";
+  if (/(bán hàng|ưu đãi|combo|khuyến mãi|chốt đơn)/i.test(lowerTitle)) return "sales";
+  return "affiliate";
+}
+
+function decodeTitleFromUrl(rawUrl: string): string | null {
   try {
     const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     const parsed = new URL(normalized);
@@ -111,25 +240,42 @@ function decodeProductNameFromUrl(rawUrl: string): string | null {
       return shopeeMatch[1].replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
     }
 
-    // Generic slug fallback (TikTok Shop / Lazada / Tiki)
     const segments = decodedPath.split("/").filter(Boolean);
-    const meaningful = segments.find(
-      (seg) =>
-        seg.length > 8 &&
-        !/^\d+$/.test(seg) &&
-        !["product", "view", "item", "products", "shop"].includes(seg.toLowerCase())
-    );
-    if (meaningful) {
-      return meaningful
-        .replace(/\.html?$/i, "")
+    const ignored = new Set([
+      "product",
+      "products",
+      "view",
+      "item",
+      "shop",
+      "watch",
+      "shorts",
+      "video",
+      "videos",
+      "reel",
+      "reels",
+      "posts",
+      "story",
+      "p",
+      "t",
+    ]);
+
+    // Prefer the longest human-readable slug segment (works great for Vietnamese news/blogs & e-commerce)
+    const candidates = segments
+      .filter((seg) => seg.length > 6 && !/^\d+$/.test(seg) && !ignored.has(seg.toLowerCase()) && !seg.startsWith("@"))
+      .sort((a, b) => b.length - a.length);
+
+    if (candidates[0]) {
+      const cleaned = candidates[0]
+        .replace(/\.(html?|php|aspx?)$/i, "")
         .replace(/-i\.\d+\.\d+$/i, "")
+        .replace(/-\d{5,}$/i, "")
         .replace(/-p\d+$/i, "")
         .replace(/[-_]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
+      if (cleaned.length >= 4) return cleaned;
     }
   } catch {
-    // User may have pasted a plain product name instead of a URL
     const trimmed = rawUrl.trim();
     if (trimmed.length >= 4 && !trimmed.includes("://")) {
       return trimmed;
@@ -138,7 +284,7 @@ function decodeProductNameFromUrl(rawUrl: string): string | null {
   return null;
 }
 
-interface CategoryProfile {
+interface ContentProfile {
   category: string;
   artVariant: NonNullable<ProductMediaItem["artVariant"]>;
   price: string;
@@ -146,7 +292,7 @@ interface CategoryProfile {
   soldCount: string;
   rating: string;
   reviewCount: string;
-  recommendedStyle: VideoStyleType;
+  recommendedStyle: PrimaryVideoFormat;
   recommendedTone: ScriptTone;
   recommendedVoice: VoiceOption;
   recommendedAvatarName: string;
@@ -155,8 +301,69 @@ interface CategoryProfile {
   bundledUrls?: string[];
 }
 
-function classifyProductProfile(name: string): CategoryProfile {
+function classifyContentProfile(
+  name: string,
+  format: PrimaryVideoFormat
+): ContentProfile {
   const lower = name.toLowerCase();
+
+  if (format === "news") {
+    return {
+      category: "Tin Tức & Xu Hướng",
+      artVariant: "news",
+      price: "Bản tin nhanh",
+      originalPrice: "",
+      soldCount: "Đang thịnh hành",
+      rating: "4.9",
+      reviewCount: "Tin mới",
+      recommendedStyle: "news",
+      recommendedTone: "Bản Tin Chuyên Nghiệp",
+      recommendedVoice: "Giọng Nữ Miền Bắc",
+      recommendedAvatarName: "Minh Anh",
+      benefits: [
+        "Diễn biến chính thức vừa được công bố đang nhận được lượng quan tâm lớn",
+        "Tác động trực tiếp đến thói quen, chi phí hoặc quyết định của người dùng",
+        "Xu hướng dự báo tiếp tục lan rộng mạnh trong thời gian tới",
+      ],
+      imageLabels: [
+        "Ảnh tiêu điểm bản tin",
+        "Bối cảnh sự kiện chính",
+        "Dữ kiện & con số nổi bật",
+        "Góc nhìn tác động thực tế",
+        "Phản ứng từ cộng đồng",
+        "Tổng kết điểm tin",
+      ],
+    };
+  }
+
+  if (format === "summary") {
+    return {
+      category: "Kiến Thức & Tóm Tắt",
+      artVariant: "summary",
+      price: "Tóm tắt cốt lõi",
+      originalPrice: "",
+      soldCount: "3 ý trọng tâm",
+      rating: "4.9",
+      reviewCount: "Dễ nhớ",
+      recommendedStyle: "summary",
+      recommendedTone: "Kể Chuyện Cuốn Hút",
+      recommendedVoice: "Giọng Nam Miền Nam",
+      recommendedAvatarName: "Đức Huy",
+      benefits: [
+        "Nắm trọn luận điểm cốt lõi chỉ trong vài chục giây thay vì xem dài",
+        "Tách rõ 3 bài học thực tiễn có thể áp dụng ngay vào công việc & đời sống",
+        "Loại bỏ chi tiết rườm rà, giữ lại đúng các điểm tạo ra kết quả thật",
+      ],
+      imageLabels: [
+        "Ảnh chủ đề chính",
+        "Minh họa ý cốt lõi 1",
+        "Minh họa ý cốt lõi 2",
+        "Bài học đắt giá nhất",
+        "Ví dụ áp dụng thực tế",
+        "Màn hình tổng kết",
+      ],
+    };
+  }
 
   if (/(quần|áo|váy|đầm|jeans|hoodie|khoác|giày|dép|thời trang)/i.test(lower)) {
     const isPants = /quần|ống rộng|ống suông/i.test(lower);
@@ -168,14 +375,14 @@ function classifyProductProfile(name: string): CategoryProfile {
       soldCount: "48,6k",
       rating: "4.8",
       reviewCount: "9,4k",
-      recommendedStyle: "review",
-      recommendedTone: "Chân Thật - Gần Gũi",
+      recommendedStyle: format,
+      recommendedTone: format === "sales" ? "Chốt Sale Mạnh Mẽ" : "Chân Thật - Gần Gũi",
       recommendedVoice: "Giọng Nữ Miền Bắc",
       recommendedAvatarName: "Linh Anh",
       benefits: [
         "Form dáng chuẩn gọn tôn dáng, dễ phối đồ đi học hay đi làm đều đẹp",
         "Chất liệu mềm thoáng mát, đường may chắc chắn không xù sau khi giặt",
-        "Giá đang ưu đãi cực mềm trên sàn, tỷ lệ khách mua lại rất cao",
+        "Giá đang ưu đãi cực mềm, tỷ lệ khách mua lại rất cao",
       ],
       imageLabels: [
         "Dáng mặc tổng thể",
@@ -189,7 +396,7 @@ function classifyProductProfile(name: string): CategoryProfile {
     };
   }
 
-  if (/(son|kem|serum|sữa rửa mặt|chống nắng|mỹ phẩm|nước hoa|phấn|mask|mặt nạ)/i.test(lower)) {
+  if (/(son|kem|serum|sữa rửa mặt|chống nắng|mỹ phẩm|nước hoa|phấn|mask|mặt nạ|da)/i.test(lower)) {
     return {
       category: "Làm Đẹp",
       artVariant: "beauty",
@@ -198,14 +405,14 @@ function classifyProductProfile(name: string): CategoryProfile {
       soldCount: "36,2k",
       rating: "4.9",
       reviewCount: "8,1k",
-      recommendedStyle: "review",
-      recommendedTone: "Chân Thật - Gần Gũi",
+      recommendedStyle: format,
+      recommendedTone: format === "sales" ? "Chốt Sale Mạnh Mẽ" : "Chân Thật - Gần Gũi",
       recommendedVoice: "Giọng Nữ Miền Nam",
       recommendedAvatarName: "Thảo Nguyên",
       benefits: [
         "Kết cấu mỏng mịn tự nhiên, dễ dùng hằng ngày không gây khó chịu",
-        "Lên màu / hiệu quả rõ rệt ngay từ những lần đầu trải nghiệm",
-        "Thiết kế nhỏ gọn sang xịn, giá ưu đãi dễ chốt đơn làm đẹp",
+        "Hiệu quả rõ rệt ngay từ những lần đầu trải nghiệm",
+        "Thiết kế nhỏ gọn sang xịn, giá ưu đãi dễ chốt đơn",
       ],
       imageLabels: [
         "Tổng thể bao bì sản phẩm",
@@ -218,18 +425,18 @@ function classifyProductProfile(name: string): CategoryProfile {
     };
   }
 
-  if (/(tai nghe|sạc|cáp|loa|đồng hồ|điện thoại|chuột|bàn phím|bluetooth|camera|led|pin|armband|chạy bộ|túi đeo)/i.test(lower)) {
+  if (/(tai nghe|sạc|cáp|loa|đồng hồ|điện thoại|chuột|bàn phím|bluetooth|camera|led|pin|armband|chạy bộ|túi đeo|laptop|iphone|samsung)/i.test(lower)) {
     const isSport = /(chạy bộ|armband|túi đeo|thể thao|goodfit|gym)/i.test(lower);
     return {
-      category: isSport ? "Phụ Kiện Thể Thao" : "Điện Tử & Phụ Kiện",
-      artVariant: "tech",
+      category: isSport ? "Phụ Kiện Thể Thao" : "Điện Tử & Công Nghệ",
+      artVariant: isSport ? "sports" : "tech",
       price: isSport ? "139.000đ" : "189.000đ",
       originalPrice: isSport ? "245.000đ" : "350.000đ",
       soldCount: "24,5k",
       rating: "4.9",
       reviewCount: "5,3k",
-      recommendedStyle: "unbox",
-      recommendedTone: "Sang Trọng - Chuyên Nghiệp",
+      recommendedStyle: format,
+      recommendedTone: format === "sales" ? "Chốt Sale Mạnh Mẽ" : "Sang Trọng - Chuyên Nghiệp",
       recommendedVoice: "Giọng Nam Miền Bắc",
       recommendedAvatarName: "Quốc Bảo",
       benefits: isSport
@@ -241,7 +448,7 @@ function classifyProductProfile(name: string): CategoryProfile {
         : [
             "Thiết kế hiện đại hoàn thiện chắc chắn, kết nối và sử dụng siêu nhanh",
             "Hiệu năng ổn định bền bỉ, đáp ứng trọn vẹn nhu cầu làm việc & giải trí",
-            "Mức giá sale sâu kèm bảo hành rõ ràng, cực đáng tiền trong phân khúc",
+            "Mức giá ưu đãi kèm bảo hành rõ ràng, cực đáng tiền trong phân khúc",
           ],
       imageLabels: [
         "Góc chụp chính diện sắc nét",
@@ -263,8 +470,8 @@ function classifyProductProfile(name: string): CategoryProfile {
       soldCount: "31,8k",
       rating: "4.9",
       reviewCount: "6,7k",
-      recommendedStyle: "unbox",
-      recommendedTone: "Chân Thật - Gần Gũi",
+      recommendedStyle: format,
+      recommendedTone: format === "sales" ? "Chốt Sale Mạnh Mẽ" : "Chân Thật - Gần Gũi",
       recommendedVoice: "Giọng Nữ Miền Bắc",
       recommendedAvatarName: "Minh Anh",
       benefits: [
@@ -292,7 +499,7 @@ function classifyProductProfile(name: string): CategoryProfile {
       soldCount: "18,9k",
       rating: "4.9",
       reviewCount: "4,1k",
-      recommendedStyle: "review",
+      recommendedStyle: format,
       recommendedTone: "Chân Thật - Gần Gũi",
       recommendedVoice: "Giọng Nữ Miền Nam",
       recommendedAvatarName: "Thảo Nguyên",
@@ -313,15 +520,15 @@ function classifyProductProfile(name: string): CategoryProfile {
   }
 
   return {
-    category: "Phụ Kiện & Tiện Ích",
+    category: format === "sales" ? "Sản Phẩm & Dịch Vụ" : "Phụ Kiện & Tiện Ích",
     artVariant: "tech",
     price: "149.000đ",
     originalPrice: "269.000đ",
     soldCount: "19,4k",
     rating: "4.8",
     reviewCount: "3,9k",
-    recommendedStyle: "review",
-    recommendedTone: "Chân Thật - Gần Gũi",
+    recommendedStyle: format,
+    recommendedTone: format === "sales" ? "Chốt Sale Mạnh Mẽ" : "Chân Thật - Gần Gũi",
     recommendedVoice: "Giọng Nữ Miền Bắc",
     recommendedAvatarName: "Linh Anh",
     benefits: [
@@ -346,6 +553,9 @@ export interface ClientScriptParams {
   originalPrice?: string;
   soldCount?: string;
   rating?: string;
+  description?: string;
+  sourcePlatform?: SourcePlatform;
+  sourceAuthor?: string;
   benefits: string[];
   style?: VideoStyleType;
   duration?: 30 | 45 | 60;
@@ -373,61 +583,236 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
         ? ["0-5s", "5-18s", "18-50s", "50-60s"]
         : ["0-3s", "3-10s", "10-25s", "25-30s"];
 
-  const name = params.productName.trim() || "Sản phẩm hot trend";
+  const name = params.productName.trim() || "Chủ đề nổi bật hôm nay";
   const price = params.price.trim() || "149.000đ";
   const sold = params.soldCount || "15,2k";
   const rating = params.rating || "4.9";
-  const b1 = params.benefits[0]?.trim() || "Thiết kế chuẩn đẹp dùng cực sướng";
-  const b2 = params.benefits[1]?.trim() || "Chất liệu bền bỉ hoàn thiện chỉn chu";
-  const b3 = params.benefits[2]?.trim() || `Giá ưu đãi chỉ ${price} siêu tiết kiệm`;
+  const desc = params.description?.trim() || "";
+  const b1 = params.benefits[0]?.trim() || "Điểm nổi bật đầu tiên rất đáng chú ý";
+  const b2 = params.benefits[1]?.trim() || "Yếu tố quan trọng tạo nên sự khác biệt rõ rệt";
+  const b3 = params.benefits[2]?.trim() || "Giá trị thực tế dễ áp dụng và tối ưu chi phí";
 
-  const isUnbox = params.style === "unbox";
+  const format = normalizeVideoFormat(params.style);
   const tone = params.tone || "Chân Thật - Gần Gũi";
   const seed = params.variationSeed ?? Math.floor(Math.random() * 3);
 
-  const hooks = isUnbox
-    ? [
-        `Mở hộp ngay em ${name} đang làm mưa làm gió với giá chỉ ${price}!`,
-        `Đặt thử ${name} giá ${price} về bóc hộp xem có xịn như lời đồn không nhé!`,
-        `Vừa nhận hàng là phải mở hộp ngay ${name}, nhìn thực tế bất ngờ thật sự!`,
-      ]
-    : tone.includes("Hài")
+  /* ----------------------------- 1. NEWS FORMAT ----------------------------- */
+  if (format === "news") {
+    const newsHooks = [
+      `Tin nóng vừa ghi nhận: ${name} đang trở thành tâm điểm chú ý trên mạng xã hội hôm nay!`,
+      `Điểm tin nhanh ${duration} giây: có gì đáng chú ý trong sự kiện ${name}?`,
+      `Thông tin mới nhất về ${name} khiến cộng đồng đặc biệt quan tâm ngay lúc này!`,
+    ];
+    const factsLine = desc
+      ? `${desc.slice(0, 170).replace(/[.,;]+$/, "")}.`
+      : `Theo các nguồn ghi nhận mới nhất, ${name} đang có bước chuyển đáng kể với nhiều dữ kiện quan trọng cần nắm rõ.`;
+    const impactLine = `Tóm gọn 3 điểm trọng tâm: thứ nhất, ${b1}; thứ hai, ${b2}; và đáng lưu ý nhất là ${b3}.`;
+    const outroLine = `Bạn đánh giá thế nào về diễn biến này? Hãy để lại bình luận phía dưới và theo dõi kênh để cập nhật bản tin nhanh mỗi ngày!`;
+
+    return {
+      scenes: [
+        {
+          label: "TIÊU ĐIỂM NÓNG",
+          timeRange: ranges[0],
+          dialogue: newsHooks[seed % newsHooks.length],
+          visualNote: "Ảnh tiêu điểm sắc nét cùng thanh bản tin thời sự",
+        },
+        {
+          label: "DIỄN BIẾN 5W1H",
+          timeRange: ranges[1],
+          dialogue: factsLine,
+          visualNote: "Khung ảnh bối cảnh sự việc, chuyển động mượt mà",
+        },
+        {
+          label: "TÁC ĐỘNG & BỐI CẢNH",
+          timeRange: ranges[2],
+          dialogue: impactLine,
+          visualNote: "Lần lượt minh họa 3 dữ kiện chính kèm phụ đề bản tin",
+        },
+        {
+          label: "GÓC NHÌN & BÌNH LUẬN",
+          timeRange: ranges[3],
+          dialogue: outroLine,
+          visualNote: "Màn hình kết bản tin kêu gọi bình luận thảo luận",
+        },
+      ],
+      caption: `Điểm tin nhanh: ${name}\n- ${b1}\n- ${b2}\n- ${b3}\nBạn nghĩ sao về diễn biến này? Bình luận ngay bên dưới nhé!`,
+      hashtags: ["#vidsale", "#tintuc", "#diemtin", "#xuhuong", "#capnhat", "#tinnhanh"],
+    };
+  }
+
+  /* --------------------------- 2. SUMMARY FORMAT ---------------------------- */
+  if (format === "summary") {
+    const sumHooks = [
+      `Tiết kiệm ngay 20 phút: đây là tóm tắt siêu gọn về ${name} chỉ trong ${duration} giây!`,
+      `Mình đã chắt lọc trọn bộ ${name} thành đúng 3 ý đắt giá nhất cho bạn!`,
+      `Không cần đọc hay xem quá dài — nắm ngay tinh túy của ${name} trong ${duration} giây nhé!`,
+    ];
+    const point1Line = `Ý cốt lõi đầu tiên bạn cần nhớ: ${b1}. ${
+      params.sourceAuthor ? `Đây là điểm nhấn quan trọng được chia sẻ từ ${params.sourceAuthor}.` : "Đây là nền tảng giúp hiểu nhanh toàn bộ nội dung."
+    }`;
+    const point23Line = `Tiếp theo ở ý thứ hai: ${b2}. Và bài học đắt giá nhất nằm ở điểm thứ ba: ${b3}.`;
+    const sumOutro = `Bấm lưu lại video này để áp dụng ngay khi cần, và bình luận chủ đề hoặc link tiếp theo bạn muốn mình tóm tắt nhé!`;
+
+    return {
+      scenes: [
+        {
+          label: "LUẬN ĐIỂM CHÍNH",
+          timeRange: ranges[0],
+          dialogue: sumHooks[seed % sumHooks.length],
+          visualNote: "Mở đầu mạnh với ảnh chủ đề và chỉ mục 3 ý chính",
+        },
+        {
+          label: "Ý CỐT LÕI 1",
+          timeRange: ranges[1],
+          dialogue: point1Line,
+          visualNote: "Ảnh minh họa rõ ràng cho ý cốt lõi số 1",
+        },
+        {
+          label: "Ý CỐT LÕI 2 & 3",
+          timeRange: ranges[2],
+          dialogue: point23Line,
+          visualNote: "Chuyển cảnh mượt minh họa ý 2 và bài học trọng tâm",
+        },
+        {
+          label: "ỨNG DỤNG & LƯU LẠI",
+          timeRange: ranges[3],
+          dialogue: sumOutro,
+          visualNote: "Tổng kết gọn gàng kèm lời nhắc lưu & theo dõi",
+        },
+      ],
+      caption: `Tóm tắt ${duration}s: ${name}\n1. ${b1}\n2. ${b2}\n3. ${b3}\nLưu ngay video để xem lại khi cần nhé!`,
+      hashtags: ["#vidsale", "#tomtat", "#kienthuc", "#hocnhanh", "#baihoc", "#xuhuong"],
+    };
+  }
+
+  /* ---------------------------- 3. SALES FORMAT ----------------------------- */
+  if (format === "sales") {
+    const salesHooks = [
+      `Đừng tốn thêm tiền mua đồ kém chất lượng nữa — ${name} giải quyết gọn vấn đề của bạn ngay hôm nay!`,
+      `Tại sao hơn ${sold} khách hàng đã chuyển sang dùng ${name} ngay từ lần đầu trải nghiệm?`,
+      `Tìm giải pháp vừa hiệu quả vừa tiết kiệm? Xem ngay lý do ${name} đang cháy hàng với giá ${price}!`,
+    ];
+    const diffLine = `Khác hoàn toàn với những lựa chọn đại trà nhanh hỏng, ${name} được tối ưu để mang lại hiệu quả rõ rệt ngay từ lần dùng đầu: ${b1}.`;
+    const offerLine = `Chưa dừng lại ở đó, ${b2}; đồng thời ${b3}. Hơn ${sold} lượt mua với mức đánh giá ${rating} sao là minh chứng rõ nhất cho chất lượng!`;
+    const closeLine = `Ưu đãi đặc biệt hôm nay chỉ còn ${price}, số lượng suất giảm giá có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ ưu đãi nhé!`;
+
+    return {
+      scenes: [
+        {
+          label: "NỖI ĐAU KHÁCH HÀNG",
+          timeRange: ranges[0],
+          dialogue: salesHooks[seed % salesHooks.length],
+          visualNote: "Mở đầu đánh trúng nhu cầu, ảnh sản phẩm sắc nét nổi bật",
+        },
+        {
+          label: "GIẢI PHÁP KHÁC BIỆT",
+          timeRange: ranges[1],
+          dialogue: diffLine,
+          visualNote: "Cận cảnh công năng và điểm khác biệt của sản phẩm",
+        },
+        {
+          label: "ƯU ĐÃI & CAM KẾT",
+          timeRange: ranges[2],
+          dialogue: offerLine,
+          visualNote: "Hiển thị lợi ích cốt lõi kèm điểm đánh giá uy tín",
+        },
+        {
+          label: "CHỐT ĐƠN NGAY",
+          timeRange: ranges[3],
+          dialogue: closeLine,
+          visualNote: "Thẻ giá ưu đãi nổi bật thúc đẩy chốt đơn ngay",
+        },
+      ],
+      caption: `${name} — Ưu đãi đặc biệt chỉ ${price}!\n- ${b1}\n- ${b2}\n- ${b3}\nHơn ${sold} khách tin dùng (${rating} sao). Nhắn tin hoặc bấm đặt hàng ngay hôm nay!`,
+      hashtags: ["#vidsale", "#banhang", "#marketing", "#uudai", "#dealhot", "#xuhuong"],
+    };
+  }
+
+  /* ---------------------------- 4. REVIEW FORMAT ---------------------------- */
+  if (format === "review") {
+    const reviewHooks = tone.includes("Hài")
       ? [
-          `Ủa sao bây giờ mình mới biết tới em ${name} giá chỉ ${price} này vậy trời!`,
-          `Cảnh báo đừng mua ${name} nếu bạn không muốn nghiện dùng mỗi ngày nha!`,
-          `Tưởng mua cho vui ai ngờ em ${name} này đỉnh hơn mong đợi luôn á!`,
+          `Ủa sao bây giờ mình mới chịu đặt thử ${name} giá ${price} về review vậy trời!`,
+          `Đặt ${name} về test thử cho mọi người khỏi bị hố — và kết quả bất ngờ thật sự!`,
+          `Review không che em ${name} giá ${price}: đáng tiền hay chỉ làm màu?`,
         ]
-      : tone.includes("Sang")
-        ? [
-            `Đánh giá chi tiết ${name}: lựa chọn thông minh trong tầm giá ${price}.`,
-            `Vì sao hơn ${sold} khách hàng chấm ${rating} sao cho ${name}? Xem ngay 30 giây này.`,
-            `Trải nghiệm thực tế ${name} sau thời gian sử dụng: có xứng đáng xuống tiền?`,
-          ]
-        : [
-            `Đừng mua ${name} nếu bạn chưa xem hết đánh giá thật trong 30 giây này!`,
-            `Review thật lòng em ${name} giá ${price} đang bán hơn ${sold} lượt trên sàn!`,
-            `Ai đang tìm ${name} ngon bổ rẻ thì dừng lại 30 giây xem ngay nha!`,
-          ];
+      : [
+          `Review thật lòng ${name} sau khi cầm thực tế trên tay: có đáng mua với giá ${price}?`,
+          `Mở hộp và test nhanh ${name} đang đạt ${rating} sao từ hơn ${sold} lượt mua!`,
+          `Ai đang phân vân ${name} thì xem ngay bài đánh giá thực tế trong ${duration} giây này nhé!`,
+        ];
 
-  const problemLine = isUnbox
-    ? `Lúc đặt online mình cũng hơi lăn tăn sợ nhận về hàng mỏng nhẹ, khác ảnh quảng cáo nên phải quay cận cảnh bóc hộp kiểm tra ngay.`
-    : tone.includes("Hài")
-      ? `Hồi trước mua mấy món rẻ rẻ toàn bị hố, dùng được hai hôm là chán nên lần này mình soi cực kỹ trước khi giới thiệu cho mọi người.`
-      : `Trước đây nhiều bạn hay ngại mua online vì sợ chất lượng không đúng mô tả, dùng nhanh xuống cấp mà lại tốn tiền.`;
+    const testLine = `Cảm nhận đầu tiên khi mở hộp và kiểm tra kỹ là độ hoàn thiện rất ổn trong tầm giá: ${b1}.`;
+    const prosLine = `Qua trải nghiệm thực tế mình chấm điểm cao ở 2 yếu tố: ${b2}; cộng thêm ${b3}. Rất hợp cho những bạn ưu tiên sự thực dụng và bền đẹp.`;
+    const verdictLine = `Chấm tổng thể cực đáng thử ở mức giá ${price}. Mình để sẵn đường dẫn tham khảo chính hãng ngay bên dưới cho bạn nào cần nhé!`;
 
-  const solutionLine = `Nhưng cầm thực tế ${name} trên tay thì bất ngờ thật sự: ${b1}; ${b2}; đặc biệt ${b3}. Không lạ gì khi sản phẩm đã bán hơn ${sold} lượt với ${rating} sao đánh giá!`;
+    return {
+      scenes: [
+        {
+          label: "MỞ HỘP & ẤN TƯỢNG",
+          timeRange: ranges[0],
+          dialogue: reviewHooks[seed % reviewHooks.length],
+          visualNote: "Cận cảnh mở hộp sản phẩm với chuyển động mượt",
+        },
+        {
+          label: "TEST THỰC TẾ",
+          timeRange: ranges[1],
+          dialogue: testLine,
+          visualNote: "Soi chi tiết chất liệu và độ hoàn thiện thực tế",
+        },
+        {
+          label: "ƯU ĐIỂM NỔI BẬT",
+          timeRange: ranges[2],
+          dialogue: prosLine,
+          visualNote: "Trình diễn trải nghiệm thực tế kèm điểm đánh giá",
+        },
+        {
+          label: "KẾT LUẬN MUA",
+          timeRange: ranges[3],
+          dialogue: verdictLine,
+          visualNote: "Tổng kết mức giá và lời khuyên chân thành",
+        },
+      ],
+      caption: `Review thật lòng ${name} (giá ${price} · ${rating} sao)\n- ${b1}\n- ${b2}\n- ${b3}\nXem chi tiết sản phẩm ngay bên dưới nhé!`,
+      hashtags: ["#vidsale", "#review", "#mohop", "#danhgiathat", "#xuhuong", "#shopping"],
+    };
+  }
 
-  const ctaLine = `Hiện giá đang ưu đãi chỉ còn ${price}, số lượng mã giảm giá có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`;
+  /* -------------------------- 5. AFFILIATE FORMAT --------------------------- */
+  const affHooks = tone.includes("Hài")
+    ? [
+        `Ủa sao bây giờ mình mới biết tới em ${name} giá chỉ ${price} này vậy trời!`,
+        `Cảnh báo đừng bấm vào giỏ hàng nếu bạn không muốn nghiện em ${name} này nha!`,
+        `Tưởng mua cho vui ai ngờ em ${name} giá ${price} này đỉnh hơn mong đợi luôn á!`,
+      ]
+    : tone.includes("Sang")
+      ? [
+          `Lựa chọn thông minh trong tầm giá ${price}: vì sao ${name} bán hơn ${sold} lượt?`,
+          `Đánh giá nhanh ${name} đạt ${rating} sao: có xứng đáng chốt ngay hôm nay?`,
+          `3 lý do khiến ${name} liên tục đứng top bán chạy với mức giá chỉ ${price}.`,
+        ]
+      : [
+          `Đừng mua ${name} nếu bạn chưa xem hết ${duration} giây review thật này!`,
+          `Săn được em ${name} giá chỉ ${price} mà bán hơn ${sold} lượt trên sàn rồi mọi người ơi!`,
+          `Ai đang tìm ${name} ngon bổ rẻ thì dừng lại ${duration} giây xem ngay nha!`,
+        ];
+
+  const problemLine = tone.includes("Hài")
+    ? `Hồi trước mua mấy món rẻ rẻ toàn bị hố, dùng hai hôm là chán nên lần này mình soi cực kỹ trước khi gắn giỏ hàng cho mọi người.`
+    : `Trước đây nhiều bạn hay ngại đặt online vì sợ nhận về không đúng ảnh, chất lượng kém nên mình kiểm tra rất kỹ từng chi tiết.`;
+
+  const solutionLine = `Nhưng cầm thực tế ${name} thì bất ngờ thật sự: ${b1}; ${b2}; đặc biệt ${b3}. Không lạ gì khi sản phẩm đã bán hơn ${sold} lượt với ${rating} sao đánh giá!`;
+
+  const ctaLine = `Hiện giá đang sale chỉ còn ${price}, số lượng mã giảm giá có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`;
 
   return {
     scenes: [
       {
         label: "HOOK",
         timeRange: ranges[0],
-        dialogue: hooks[seed % hooks.length],
-        visualNote: isUnbox
-          ? "Mở hộp nhanh tay cầm sản phẩm, phụ đề vàng nổi bật"
-          : "Cận cảnh sản phẩm chuyển động zoom nhẹ giữ chân 3 giây đầu",
+        dialogue: affHooks[seed % affHooks.length],
+        visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ giữ chân 3 giây đầu",
       },
       {
         label: "VẤN ĐỀ",
@@ -436,13 +821,13 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
         visualNote: "Cận cảnh chi tiết chất liệu và độ hoàn thiện thực tế",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
+        label: "3 LỢI ÍCH + BẰNG CHỨNG",
         timeRange: ranges[2],
         dialogue: solutionLine,
         visualNote: "Trình diễn lần lượt 3 điểm mạnh kèm số liệu đã bán & đánh giá",
       },
       {
-        label: "CTA",
+        label: "CTA GIỎ HÀNG",
         timeRange: ranges[3],
         dialogue: ctaLine,
         visualNote: "Hiển thị giá sale nổi bật kèm kêu gọi bấm giỏ hàng góc trái",
@@ -455,6 +840,8 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
 
 export interface ClientScanResult {
   link: string;
+  sourcePlatform: SourcePlatform;
+  sourceAuthor?: string;
   name: string;
   price: string;
   originalPrice: string;
@@ -467,7 +854,7 @@ export interface ClientScanResult {
   benefits: [string, string, string];
   imageLabels: string[];
   verifiedImageUrls: string[];
-  recommendedStyle: VideoStyleType;
+  recommendedStyle: PrimaryVideoFormat;
   recommendedTone: ScriptTone;
   recommendedVoice: VoiceOption;
   recommendedAvatarName: string;
@@ -487,28 +874,116 @@ function isDirectImageUrl(rawUrl: string): boolean {
 
 function isGenericWallTitle(title?: string | null): boolean {
   if (!title) return true;
-  const lower = title.toLowerCase();
+  const lower = title.toLowerCase().trim();
   return (
-    title.trim().length < 4 ||
+    lower.length < 4 ||
     lower.includes("login required") ||
     lower.includes("đăng nhập") ||
+    lower.includes("log in") ||
     lower.includes("just a moment") ||
     lower.includes("access denied") ||
     lower.includes("shopee việt nam | hot deals") ||
     lower.includes("shopee việt nam | mua và bán") ||
     lower === "shopee" ||
     lower === "tiktok" ||
-    lower === "tiktok shop"
+    lower === "tiktok shop" ||
+    lower === "facebook" ||
+    lower === "youtube"
   );
 }
 
 /**
- * Extracts real og:image / title / description directly from a supplied product link
+ * Extracts YouTube title, channel author, and real HD video frames directly in browser (zero API key!)
+ */
+async function extractYouTubeInfoClient(rawUrl: string): Promise<{
+  title?: string;
+  author?: string;
+  imageUrls: string[];
+}> {
+  const videoId = extractYouTubeVideoId(rawUrl);
+  const imageUrls = videoId
+    ? [
+        `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/1.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/2.jpg`,
+        `https://i.ytimg.com/vi/${videoId}/3.jpg`,
+      ]
+    : [];
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3800);
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const resp = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(normalized)}&format=json`,
+      { signal: controller.signal }
+    );
+    if (!resp.ok) return { imageUrls };
+    const json = (await resp.json()) as {
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    };
+    const mergedImgs = Array.from(
+      new Set([...(json.thumbnail_url ? [json.thumbnail_url] : []), ...imageUrls])
+    );
+    return {
+      title: !isGenericWallTitle(json.title) ? json.title?.trim() : undefined,
+      author: json.author_name?.trim(),
+      imageUrls: mergedImgs,
+    };
+  } catch {
+    return { imageUrls };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Extracts TikTok video caption, creator name, and cover photo via public TikTok oEmbed API.
+ */
+async function extractTikTokInfoClient(rawUrl: string): Promise<{
+  title?: string;
+  author?: string;
+  imageUrls: string[];
+}> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3800);
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const resp = await fetch(
+      `https://www.tiktok.com/oembed?url=${encodeURIComponent(normalized)}`,
+      { signal: controller.signal }
+    );
+    if (!resp.ok) return { imageUrls: [] };
+    const json = (await resp.json()) as {
+      title?: string;
+      author_name?: string;
+      thumbnail_url?: string;
+    };
+    const imageUrls =
+      json.thumbnail_url && /^https:\/\//i.test(json.thumbnail_url) ? [json.thumbnail_url] : [];
+    return {
+      title: !isGenericWallTitle(json.title) ? json.title?.trim() : undefined,
+      author: json.author_name?.trim(),
+      imageUrls,
+    };
+  } catch {
+    return { imageUrls: [] };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * Extracts real og:image / title / description / publisher from Facebook, Web articles, or E-commerce URLs
  * using CORS-friendly Microlink API (works natively on static GitHub Pages).
  */
 async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
   title?: string;
   description?: string;
+  author?: string;
   imageUrls: string[];
 }> {
   const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
@@ -516,13 +991,12 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
     return { imageUrls: [normalized] };
   }
 
-  // Only attempt metadata fetch for real http(s) URLs with a domain
   if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalized)) {
     return { imageUrls: [] };
   }
 
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 3800);
+  const timer = window.setTimeout(() => controller.abort(), 4200);
   try {
     const resp = await fetch(
       `https://api.microlink.io/?url=${encodeURIComponent(normalized)}`,
@@ -534,6 +1008,8 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
       data?: {
         title?: string | null;
         description?: string | null;
+        publisher?: string | null;
+        author?: string | null;
         image?: { url?: string | null; type?: string | null } | null;
       };
     };
@@ -559,10 +1035,12 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
       json.data.description && !isGenericWallTitle(json.data.description)
         ? json.data.description.trim()
         : undefined;
+    const author = (json.data.publisher || json.data.author || "").trim() || undefined;
 
     return {
       title: cleanTitle,
       description: cleanDesc,
+      author,
       imageUrls,
     };
   } catch {
@@ -572,7 +1050,7 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
   }
 }
 
-const CLIENT_SEARCH_ANGLES = [
+const COMMERCIAL_SEARCH_ANGLES = [
   "",
   "ảnh thật",
   "chính hãng",
@@ -582,20 +1060,32 @@ const CLIENT_SEARCH_ANGLES = [
   "chi tiết",
   "màu sắc",
   "sử dụng",
-  "shopee",
-  "mở hộp",
   "product",
 ];
 
+const EDITORIAL_SEARCH_ANGLES = [
+  "",
+  "tin tức",
+  "minh họa",
+  "công nghệ",
+  "xu hướng",
+  "hiện đại",
+  "editorial",
+  "news",
+  "infographic",
+  "scene",
+];
+
 /**
- * Searches real crisp 800x800 product photos directly from the browser (works on GitHub Pages!)
+ * Searches real crisp 800x800 visuals directly from the browser (works on GitHub Pages!)
  * using CORS-enabled Bing image CDN with byte-fingerprint deduplication.
  */
 export async function searchProductImagesClient(
   productQuery: string,
   limit = 6,
   seedOffset = 0,
-  priorityUrls: string[] = []
+  priorityUrls: string[] = [],
+  isEditorial = false
 ): Promise<string[]> {
   const cleanQuery = productQuery.trim();
   const results: string[] = [];
@@ -612,11 +1102,11 @@ export async function searchProductImagesClient(
 
   if (!cleanQuery) return results;
 
-  // Pick 10 varied angle queries rotated by seedOffset so clicking "Tìm lại ảnh Internet" yields fresh photos
-  const totalAngles = CLIENT_SEARCH_ANGLES.length;
+  const anglePool = isEditorial ? EDITORIAL_SEARCH_ANGLES : COMMERCIAL_SEARCH_ANGLES;
+  const totalAngles = anglePool.length;
   const candidateQueries: string[] = [];
   for (let i = 0; i < 10; i++) {
-    const angle = CLIENT_SEARCH_ANGLES[(i + seedOffset * 3) % totalAngles];
+    const angle = anglePool[(i + seedOffset * 3) % totalAngles];
     candidateQueries.push(angle ? `${cleanQuery} ${angle}` : cleanQuery);
   }
 
@@ -656,7 +1146,6 @@ export async function searchProductImagesClient(
     if (results.length >= limit) break;
   }
 
-  // Fallback: even if CORS fetch timed out under strict networks, direct <img> URLs still load cleanly
   if (results.length === 0) {
     for (let i = 0; i < Math.min(limit, candidateQueries.length); i++) {
       results.push(
@@ -670,45 +1159,88 @@ export async function searchProductImagesClient(
   return results.slice(0, limit);
 }
 
-export async function buildClientScannedProductAsync(rawUrl: string): Promise<ClientScanResult> {
-  const urlDecodedName = decodeProductNameFromUrl(rawUrl);
+export async function buildClientScannedProductAsync(
+  rawUrl: string,
+  preferredFormat?: PrimaryVideoFormat | "auto"
+): Promise<ClientScanResult> {
+  const sourcePlatform = detectSourcePlatform(rawUrl);
+  const urlDecodedName = decodeTitleFromUrl(rawUrl);
 
-  // Run direct link metadata extraction and early internet photo search in parallel
-  const linkMetaPromise = extractFromSuppliedUrlClient(rawUrl);
-  const earlyImagesPromise = urlDecodedName
-    ? searchProductImagesClient(urlDecodedName, 6, 0)
-    : Promise.resolve<string[]>([]);
+  // Run platform-specific metadata extractor in parallel!
+  const platformExtractPromise =
+    sourcePlatform === "youtube"
+      ? extractYouTubeInfoClient(rawUrl)
+      : sourcePlatform === "tiktok"
+        ? extractTikTokInfoClient(rawUrl)
+        : Promise.resolve<{ title?: string; author?: string; imageUrls: string[] }>({
+            imageUrls: [],
+          });
 
-  const [linkMeta, earlyImages] = await Promise.all([linkMetaPromise, earlyImagesPromise]);
+  const microlinkPromise =
+    sourcePlatform === "manual"
+      ? Promise.resolve<{ title?: string; description?: string; author?: string; imageUrls: string[] }>({
+          imageUrls: [],
+        })
+      : extractFromSuppliedUrlClient(rawUrl);
 
-  const resolvedName = (
-    urlDecodedName ||
+  const [platformMeta, linkMeta] = await Promise.all([platformExtractPromise, microlinkPromise]);
+
+  const rawResolvedName =
+    platformMeta.title ||
     linkMeta.title ||
-    "Sản Phẩm Hot Trend Shopee"
-  )
-    .replace(/\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki).*$/i, "")
+    urlDecodedName ||
+    (sourcePlatform === "youtube"
+      ? "Tóm Tắt Video YouTube Nổi Bật"
+      : sourcePlatform === "tiktok"
+        ? "Video Xu Hướng TikTok"
+        : sourcePlatform === "facebook"
+          ? "Nội Dung Nổi Bật Facebook"
+          : sourcePlatform === "web"
+            ? "Tin Tức & Bài Viết Nổi Bật"
+            : "Sản Phẩm Hot Trend");
+
+  const resolvedName = rawResolvedName
+    .replace(/\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí).*$/i, "")
     .trim();
 
-  const profile = classifyProductProfile(resolvedName);
+  const resolvedFormat: PrimaryVideoFormat =
+    preferredFormat && preferredFormat !== "auto"
+      ? preferredFormat
+      : recommendFormatForSource(sourcePlatform, rawUrl, resolvedName);
 
-  // Merge direct photos from the supplied URL + crisp Internet search photos (up to 6 unique images)
-  let verifiedImageUrls: string[] = [];
-  if (earlyImages.length > 0 || linkMeta.imageUrls.length > 0) {
-    const merged = [...linkMeta.imageUrls, ...earlyImages];
-    const dedup = Array.from(new Set(merged)).slice(0, 6);
-    if (dedup.length >= 4) {
-      verifiedImageUrls = dedup;
-    } else {
-      verifiedImageUrls = await searchProductImagesClient(resolvedName, 6, 0, dedup);
-    }
-  } else {
-    verifiedImageUrls = await searchProductImagesClient(
-      resolvedName,
-      6,
-      0,
-      profile.bundledUrls || []
-    );
-  }
+  const isEditorial = resolvedFormat === "news" || resolvedFormat === "summary";
+  const profile = classifyContentProfile(resolvedName, resolvedFormat);
+  const sourceAuthor = platformMeta.author || linkMeta.author || (
+    sourcePlatform === "shopee"
+      ? "Shopee"
+      : sourcePlatform === "tiktok"
+        ? "TikTok"
+        : sourcePlatform === "youtube"
+          ? "YouTube"
+          : sourcePlatform === "facebook"
+            ? "Facebook"
+            : undefined
+  );
+
+  const directImages = Array.from(
+    new Set([...platformMeta.imageUrls, ...linkMeta.imageUrls, ...(profile.bundledUrls || [])])
+  );
+
+  const verifiedImageUrls = await searchProductImagesClient(
+    resolvedName,
+    6,
+    0,
+    directImages,
+    isEditorial
+  );
+
+  const cleanDesc =
+    linkMeta.description ||
+    (isEditorial
+      ? `${resolvedName} — tổng hợp các dữ kiện quan trọng và góc nhìn nổi bật nhất từ ${
+          sourceAuthor || "nguồn gốc"
+        }.`
+      : `${resolvedName} thuộc nhóm ${profile.category.toLowerCase()} đang được quan tâm với ${profile.soldCount} lượt bán và ${profile.rating} sao đánh giá.`);
 
   const script = buildClientGeneratedScript({
     productName: resolvedName,
@@ -716,8 +1248,11 @@ export async function buildClientScannedProductAsync(rawUrl: string): Promise<Cl
     originalPrice: profile.originalPrice,
     soldCount: profile.soldCount,
     rating: profile.rating,
+    description: cleanDesc,
+    sourcePlatform,
+    sourceAuthor,
     benefits: profile.benefits,
-    style: profile.recommendedStyle,
+    style: resolvedFormat,
     duration: 30,
     tone: profile.recommendedTone,
     variationSeed: 0,
@@ -725,6 +1260,8 @@ export async function buildClientScannedProductAsync(rawUrl: string): Promise<Cl
 
   return {
     link: rawUrl,
+    sourcePlatform,
+    sourceAuthor,
     name: resolvedName,
     price: profile.price,
     originalPrice: profile.originalPrice,
@@ -733,13 +1270,11 @@ export async function buildClientScannedProductAsync(rawUrl: string): Promise<Cl
     reviewCount: profile.reviewCount,
     category: profile.category,
     artVariant: profile.artVariant,
-    description:
-      linkMeta.description ||
-      `${resolvedName} thuộc nhóm ${profile.category.toLowerCase()} đang bán chạy với ${profile.soldCount} lượt bán và ${profile.rating} sao đánh giá.`,
+    description: cleanDesc,
     benefits: profile.benefits,
     imageLabels: profile.imageLabels,
     verifiedImageUrls,
-    recommendedStyle: profile.recommendedStyle,
+    recommendedStyle: resolvedFormat,
     recommendedTone: profile.recommendedTone,
     recommendedVoice: profile.recommendedVoice,
     recommendedAvatarName: profile.recommendedAvatarName,
@@ -820,7 +1355,6 @@ export async function synthesizeVietnameseTtsClient(
   const chunks = splitVietnameseTtsChunksClient(text, 175);
   if (chunks.length === 0) return null;
 
-  // TikTok Vietnamese neural voices: BV074_streaming (Female), BV075_streaming (Male)
   const voiceCode = voiceLabel.includes("Nam") ? "BV075_streaming" : "BV074_streaming";
   const chunkByteArrays: Uint8Array[] = [];
 

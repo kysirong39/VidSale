@@ -7,10 +7,16 @@ import type {
   VoiceOption,
 } from "../types";
 import {
+  getVideoFormatSpec,
+  isEditorialFormat,
+  normalizeVideoFormat,
+} from "../data/mockData";
+import {
   buildTimedSubtitleSegments,
   computeSyncedSpeechProgress,
   getActiveSubtitleState,
 } from "./subtitleSync";
+import { startProceduralBgm } from "./bgmSynth";
 import { postApiJson, synthesizeVietnameseTtsClient } from "./clientApi";
 
 export interface ExportVideoParams {
@@ -82,7 +88,6 @@ function createBlurredBackdropCanvas(
   targetH: number,
   darkenAlpha: number
 ): HTMLCanvasElement {
-  // Step 1: Downscale to tiny canvas for natural soft blur
   const tiny = document.createElement("canvas");
   tiny.width = 48;
   tiny.height = Math.max(27, Math.round((48 * targetH) / targetW));
@@ -96,7 +101,6 @@ function createBlurredBackdropCanvas(
     tCtx.drawImage(img, (tiny.width - dw) / 2, (tiny.height - dh) / 2, dw, dh);
   }
 
-  // Step 2: Upscale smoothly onto full target backdrop canvas once
   const out = document.createElement("canvas");
   out.width = targetW;
   out.height = targetH;
@@ -127,6 +131,19 @@ function drawRoundedRect(
   ctx.arcTo(x, y + h, x, y, radius);
   ctx.arcTo(x, y, x + w, y, radius);
   ctx.closePath();
+}
+
+function fitEllipsisText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let trimmed = text;
+  while (trimmed.length > 4 && ctx.measureText(`${trimmed}…`).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return `${trimmed.trimEnd()}…`;
 }
 
 function concatAudioBuffers(audioCtx: AudioContext, buffers: AudioBuffer[]): AudioBuffer | null {
@@ -268,10 +285,16 @@ export async function exportAffiliateVideo({
     throw new Error("Chưa có cảnh kịch bản nào để xuất video.");
   }
 
+  const formatId = normalizeVideoFormat(styleConfig.style);
+  const formatSpec = getVideoFormatSpec(formatId);
+  const isEditorial = isEditorialFormat(formatId);
+  const captionStyle = styleConfig.captionStyle || formatSpec.defaultCaptionStyle || "highlight";
+  const bgmMood = styleConfig.bgmMood ?? formatSpec.defaultBgm ?? "none";
+
   const { width, height } = getCanvasDimensions(styleConfig.aspectRatio);
   const { mimeType, ext } = pickSupportedRecorderMime();
 
-  onProgress?.(5, "Đang chuẩn bị giọng đọc AI tiếng Việt và hình ảnh...");
+  onProgress?.(5, "Đang chuẩn bị giọng đọc AI tiếng Việt, nhạc nền và hình ảnh...");
 
   // Ensure Be Vietnam Pro webfont is loaded before rendering subtitles onto Canvas
   if (typeof document !== "undefined" && document.fonts?.ready) {
@@ -292,16 +315,17 @@ export async function exportAffiliateVideo({
   const playbackRate =
     readingSpeed === "fast" ? 1.15 : readingSpeed === "slow" ? 0.92 : 1.03;
 
-  const isPortrait = height >= width;
+  const isPortrait = height > width;
+  const isLandscape = width > height;
   const padX = Math.round(width * 0.055);
   const topY = Math.round(height * 0.04);
-  const pillH = 54;
-  const cardX = isPortrait ? padX : Math.round(width * 0.14);
+  const pillH = isLandscape ? 48 : 54;
+  const cardX = isPortrait ? padX : isLandscape ? Math.round(width * 0.13) : padX;
   const cardW = width - cardX * 2;
-  const cardY = topY + pillH + Math.round(height * 0.032);
-  const subBoxH = isPortrait ? 92 : 82;
-  const subBoxY = height - subBoxH - 36;
-  const cardH = Math.max(260, subBoxY - cardY - 26);
+  const cardY = topY + pillH + Math.round(height * (isLandscape ? 0.025 : 0.032));
+  const subBoxH = isPortrait ? 92 : 78;
+  const subBoxY = height - subBoxH - (isLandscape ? 28 : 36);
+  const cardH = Math.max(240, subBoxY - cardY - 22);
 
   // Prepare images, pre-blurred backdrops, and REAL voiceover AudioBuffers for all scenes
   const avatarImgPromise = loadImageElement(avatar.imageUrl);
@@ -372,11 +396,11 @@ export async function exportAffiliateVideo({
     throw new Error("Không thể khởi tạo bộ vẽ video Canvas 2D.");
   }
 
-  // Audio master bus -> MediaStreamDestination (with inaudible keep-alive signal so Opus/AAC track never stalls)
+  // Audio master bus -> MediaStreamDestination (voiceover at 1.0 + soft ducked BGM + keep-alive)
   const audioDest = audioCtx.createMediaStreamDestination();
-  const masterGain = audioCtx.createGain();
-  masterGain.gain.value = 1.0;
-  masterGain.connect(audioDest);
+  const voiceMasterGain = audioCtx.createGain();
+  voiceMasterGain.gain.value = 1.0;
+  voiceMasterGain.connect(audioDest);
 
   const keepAliveOsc = audioCtx.createOscillator();
   const keepAliveGain = audioCtx.createGain();
@@ -385,6 +409,9 @@ export async function exportAffiliateVideo({
   keepAliveOsc.connect(keepAliveGain);
   keepAliveGain.connect(audioDest);
   keepAliveOsc.start();
+
+  // Start subtle procedural background music bed if enabled
+  const bgmHandle = startProceduralBgm(audioCtx, audioDest, bgmMood, 0.075);
 
   const canvasStream = canvas.captureStream(30);
   const videoTrack = canvasStream.getVideoTracks()[0] as MediaStreamTrack & {
@@ -399,7 +426,7 @@ export async function exportAffiliateVideo({
   const recorder = mimeType
     ? new MediaRecorder(combinedStream, {
         mimeType,
-        videoBitsPerSecond: 3_500_000,
+        videoBitsPerSecond: isLandscape ? 4_200_000 : 3_500_000,
         audioBitsPerSecond: 128_000,
       })
     : new MediaRecorder(combinedStream);
@@ -412,6 +439,18 @@ export async function exportAffiliateVideo({
     recorder.onstop = () => resolve();
     recorder.onerror = () => reject(new Error("Lỗi khi ghi luồng video."));
   });
+
+  const hasMeaningfulPrice =
+    !isEditorial &&
+    Boolean(product.price) &&
+    !/miễn phí|không áp dụng|n\/a/i.test(product.price);
+
+  const hasMeaningfulRating =
+    !isEditorial &&
+    Boolean(product.rating) &&
+    product.soldCount !== "N/A";
+
+  const newsKickerLabel = product.sourceAuthor || product.category || "Điểm Tin Hôm Nay";
 
   // Draw one razor-sharp frame for a given scene, visual progress (0..1), speech progress (0..1), and overall progress (0..1)
   const drawFrame = (
@@ -438,9 +477,9 @@ export async function exportAffiliateVideo({
     ctx.fillRect(0, 0, width, height);
 
     // 2. Top Left Presenter Pill
-    ctx.font = '700 22px "Be Vietnam Pro", system-ui, sans-serif';
+    ctx.font = `700 ${isLandscape ? 20 : 22}px "Be Vietnam Pro", system-ui, sans-serif`;
     const nameWidth = ctx.measureText(avatar.name).width;
-    const pillW = Math.min(width * 0.52, 68 + nameWidth + 28);
+    const pillW = Math.min(width * 0.52, 66 + nameWidth + 26);
 
     ctx.save();
     drawRoundedRect(ctx, padX, topY, pillW, pillH, pillH / 2);
@@ -450,8 +489,8 @@ export async function exportAffiliateVideo({
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    const avR = 20;
-    const avCx = padX + 28;
+    const avR = isLandscape ? 18 : 20;
+    const avCx = padX + avR + 8;
     const avCy = topY + pillH / 2;
     ctx.save();
     ctx.beginPath();
@@ -464,7 +503,7 @@ export async function exportAffiliateVideo({
       const ah = avatarImg.height * avScale;
       ctx.drawImage(avatarImg, avCx - aw / 2, avCy - ah / 2, aw, ah);
     } else {
-      ctx.fillStyle = "#7C3AED";
+      ctx.fillStyle = formatSpec.accentHex;
       ctx.fillRect(avCx - avR, avCy - avR, avR * 2, avR * 2);
     }
     ctx.restore();
@@ -472,7 +511,7 @@ export async function exportAffiliateVideo({
     ctx.fillStyle = "#FFFFFF";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.fillText(avatar.name, padX + 58, avCy + 1);
+    ctx.fillText(avatar.name, padX + avR * 2 + 16, avCy + 1);
     ctx.restore();
 
     // 3. Optional Free Tier Watermark ("VidSale")
@@ -480,7 +519,7 @@ export async function exportAffiliateVideo({
       const wmW = 128;
       const wmH = 40;
       const wmX = width - padX - wmW;
-      const wmY = topY + 7;
+      const wmY = topY + Math.round((pillH - wmH) / 2);
       ctx.save();
       drawRoundedRect(ctx, wmX, wmY, wmW, wmH, 10);
       ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
@@ -496,24 +535,34 @@ export async function exportAffiliateVideo({
       ctx.restore();
     }
 
-    // 4. Center Framed Hero Product Card (clean uncropped studio fit + subtle Ken Burns zoom)
+    // 4. Center Framed Hero Card (clean uncropped studio fit + alternating Ken Burns + subtle fade-in)
     ctx.save();
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 26);
     ctx.fillStyle = "#12121A";
     ctx.fill();
     ctx.clip();
+
+    const sceneFadeIn = Math.min(1, sceneProgress / 0.06);
+    ctx.globalAlpha = 0.72 + 0.28 * sceneFadeIn;
 
     if (productImg) {
       if (cardBackdrop) {
         ctx.drawImage(cardBackdrop, cardX, cardY, cardW, cardH);
       }
-      // Razor-sharp uncropped foreground product with smooth Ken Burns zoom (1.0 -> 1.045)
-      const zoom = 1 + 0.045 * sceneProgress;
+      // Alternating smooth Ken Burns zoom & slight horizontal drift
+      const zoom = index % 2 === 0 ? 1 + 0.05 * sceneProgress : 1.05 - 0.05 * sceneProgress;
+      const panX = index % 2 === 0 ? (sceneProgress - 0.5) * 14 : (0.5 - sceneProgress) * 14;
       const containScale =
         Math.min((cardW * 0.94) / productImg.width, (cardH * 0.94) / productImg.height) * zoom;
       const fw = productImg.width * containScale;
       const fh = productImg.height * containScale;
-      ctx.drawImage(productImg, cardX + (cardW - fw) / 2, cardY + (cardH - fh) / 2, fw, fh);
+      ctx.drawImage(
+        productImg,
+        cardX + (cardW - fw) / 2 + panX,
+        cardY + (cardH - fh) / 2,
+        fw,
+        fh
+      );
     } else {
       const fallbackGrad = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
       fallbackGrad.addColorStop(0, "#1D1633");
@@ -526,9 +575,54 @@ export async function exportAffiliateVideo({
       ctx.textBaseline = "middle";
       ctx.fillText(imgObj?.label || product.name, cardX + cardW / 2, cardY + cardH / 2, cardW - 48);
     }
+    ctx.globalAlpha = 1;
 
-    // Clean commercial proof badges on Scene 3 (Rating/Sold) and Scene 4 (Price)
-    if (index === 2) {
+    // FORMAT-AWARE HERO CARD OVERLAYS (Zero internal scene labels!)
+    if (formatId === "news") {
+      // Crisp Crimson Broadcast Kicker
+      ctx.font = '800 18px "Be Vietnam Pro", system-ui, sans-serif';
+      const kickerText = fitEllipsisText(
+        ctx,
+        `● TIN NHANH · ${newsKickerLabel}`,
+        cardW - 60
+      );
+      const bw = ctx.measureText(kickerText).width + 32;
+      drawRoundedRect(ctx, cardX + 20, cardY + 20, bw, 40, 10);
+      ctx.fillStyle = "rgba(220, 38, 38, 0.94)";
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(kickerText, cardX + 36, cardY + 41);
+
+      // Headline Chyron at bottom of hero card on opening and closing scenes
+      if (index === 0 || index === preparedScenes.length - 1) {
+        const chH = 66;
+        const chGrad = ctx.createLinearGradient(0, cardY + cardH - chH - 20, 0, cardY + cardH);
+        chGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+        chGrad.addColorStop(1, "rgba(0, 0, 0, 0.88)");
+        ctx.fillStyle = chGrad;
+        ctx.fillRect(cardX, cardY + cardH - chH - 20, cardW, chH + 20);
+
+        ctx.font = '700 22px "Be Vietnam Pro", system-ui, sans-serif';
+        const headline = fitEllipsisText(ctx, product.name, cardW - 44);
+        ctx.fillStyle = "#FFFFFF";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(headline, cardX + 22, cardY + cardH - 26);
+      }
+    } else if (formatId === "summary") {
+      const badgeText = `TÓM TẮT · Ý ${index + 1}/${preparedScenes.length}`;
+      ctx.font = '800 19px "Be Vietnam Pro", system-ui, sans-serif';
+      const bw = ctx.measureText(badgeText).width + 34;
+      drawRoundedRect(ctx, cardX + 20, cardY + 20, bw, 42, 11);
+      ctx.fillStyle = "rgba(5, 150, 105, 0.92)";
+      ctx.fill();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badgeText, cardX + 37, cardY + 42);
+    } else if (!isEditorial && index === 2 && hasMeaningfulRating) {
       const badgeText = `★ ${product.rating} · Đã bán ${product.soldCount}`;
       ctx.font = '700 22px "Be Vietnam Pro", system-ui, sans-serif';
       const bw = ctx.measureText(badgeText).width + 36;
@@ -539,7 +633,7 @@ export async function exportAffiliateVideo({
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(badgeText, cardX + 38, cardY + 44);
-    } else if (index >= 3) {
+    } else if (!isEditorial && index >= 3 && hasMeaningfulPrice) {
       const priceText = product.price;
       ctx.font = '800 26px "JetBrains Mono", monospace';
       const bw = ctx.measureText(priceText).width + 40;
@@ -555,30 +649,42 @@ export async function exportAffiliateVideo({
 
     // Card crisp border
     ctx.save();
-    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 28);
+    drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 26);
     ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.restore();
 
-    // 5. Lower-Third Single-Line Dynamic Script Subtitle Box
-    // (Clean — NO redundant scene metadata like "0-3s · HOOK" anywhere!)
+    // 5. Lower-Third Single-Line Dynamic Script Subtitle (3 Styles: highlight, broadcast, minimal)
     const activeSub = getActiveSubtitleState(item.subtitleSegments, speechProgress, true);
     const subBoxX = padX;
     const subBoxW = width - padX * 2;
 
     ctx.save();
-    drawRoundedRect(ctx, subBoxX, subBoxY, subBoxW, subBoxH, 22);
-    ctx.fillStyle = "rgba(8, 8, 14, 0.88)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+    if (captionStyle === "broadcast") {
+      drawRoundedRect(ctx, subBoxX, subBoxY, subBoxW, subBoxH, 14);
+      ctx.fillStyle = "rgba(11, 15, 26, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Left format accent bar
+      ctx.fillStyle = formatSpec.accentHex;
+      drawRoundedRect(ctx, subBoxX, subBoxY, 10, subBoxH, 4);
+      ctx.fill();
+    } else if (captionStyle === "highlight") {
+      drawRoundedRect(ctx, subBoxX, subBoxY, subBoxW, subBoxH, 22);
+      ctx.fillStyle = "rgba(8, 8, 14, 0.88)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
 
     if (activeSub.segment && activeSub.segment.words.length > 0) {
       const fullLineText = activeSub.segment.text;
-      const maxTextW = subBoxW - 44;
-      let fontSize = isPortrait ? 33 : 31;
+      const maxTextW = subBoxW - (captionStyle === "broadcast" ? 56 : 44);
+      let fontSize = isPortrait ? 33 : 30;
       ctx.font = `800 ${fontSize}px "Be Vietnam Pro", system-ui, sans-serif`;
       // Auto-scale cleanly so every spoken phrase ALWAYS fits on 1 crisp line without clipping
       while (fontSize > 19 && ctx.measureText(fullLineText).width > maxTextW) {
@@ -592,14 +698,21 @@ export async function exportAffiliateVideo({
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.lineJoin = "round";
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "rgba(0, 0, 0, 0.85)";
+      ctx.lineWidth = captionStyle === "minimal" ? 6 : 4;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.9)";
 
       for (let wi = 0; wi < activeSub.segment.words.length; wi++) {
         const word = activeSub.segment.words[wi].text;
         const isLit = wi < activeSub.litWordCount;
         ctx.strokeText(word, cursorX, cursorY);
-        ctx.fillStyle = isLit ? "#FACC15" : "rgba(255, 255, 255, 0.86)";
+        ctx.fillStyle =
+          captionStyle === "broadcast"
+            ? isLit
+              ? "#FFFFFF"
+              : "rgba(212, 212, 216, 0.78)"
+            : isLit
+              ? "#FACC15"
+              : "rgba(255, 255, 255, 0.86)";
         ctx.fillText(word, cursorX, cursorY);
         cursorX += ctx.measureText(`${word} `).width;
       }
@@ -607,14 +720,14 @@ export async function exportAffiliateVideo({
     ctx.restore();
 
     // 6. Subtle Bottom Progress Line
-    const barY = height - 16;
+    const barY = height - 15;
     ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
     drawRoundedRect(ctx, padX, barY, width - padX * 2, 6, 3);
     ctx.fill();
 
     const progGrad = ctx.createLinearGradient(padX, barY, width - padX, barY);
-    progGrad.addColorStop(0, "#7C3AED");
-    progGrad.addColorStop(0.5, "#EC4899");
+    progGrad.addColorStop(0, formatSpec.accentHex);
+    progGrad.addColorStop(0.55, "#EC4899");
     progGrad.addColorStop(1, "#FACC15");
     ctx.fillStyle = progGrad;
     drawRoundedRect(ctx, padX, barY, Math.max(8, (width - padX * 2) * totalRatio), 6, 3);
@@ -639,7 +752,7 @@ export async function exportAffiliateVideo({
       audioSource = audioCtx.createBufferSource();
       audioSource.buffer = item.audioBuffer;
       audioSource.playbackRate.value = playbackRate;
-      audioSource.connect(masterGain);
+      audioSource.connect(voiceMasterGain);
       audioSource.start(audioStartCtxTime);
     }
 
@@ -663,7 +776,10 @@ export async function exportAffiliateVideo({
         videoTrack?.requestFrame?.();
 
         const pct = Math.min(96, Math.round(18 + totalRatio * 78));
-        onProgress?.(pct, `Đang xuất cảnh ${i + 1}/${preparedScenes.length} (${Math.round(elapsedTotal + elapsedMs / 1000)}s/${Math.round(totalDurationSec)}s)...`);
+        onProgress?.(
+          pct,
+          `Đang xuất cảnh ${i + 1}/${preparedScenes.length} (${Math.round(elapsedTotal + elapsedMs / 1000)}s/${Math.round(totalDurationSec)}s)...`
+        );
 
         if (elapsedMs >= sceneDurMs) {
           resolve();
@@ -690,6 +806,7 @@ export async function exportAffiliateVideo({
   await new Promise((resolve) => window.setTimeout(resolve, 220));
 
   onProgress?.(98, "Đang đóng gói tệp video...");
+  bgmHandle.stop();
   try {
     keepAliveOsc.stop();
   } catch {
@@ -707,7 +824,7 @@ export async function exportAffiliateVideo({
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "")
     .slice(0, 36);
-  const fileName = `vidsale-${isPro ? "pro" : "free"}-${safeSlug || "affiliate-video"}.${ext}`;
+  const fileName = `vidsale-${formatId}-${isPro ? "pro" : "free"}-${safeSlug || "video"}.${ext}`;
 
   const downloadUrl = URL.createObjectURL(outputBlob);
   const a = document.createElement("a");

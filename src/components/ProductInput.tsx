@@ -2,29 +2,46 @@ import { useState, useEffect, useRef } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  BookOpen,
   Check,
   Edit3,
   Globe,
   ImagePlus,
   Link2,
   Loader2,
+  Megaphone,
+  Newspaper,
   Play,
+  ShoppingBag,
   Sparkles,
   Star,
+  ThumbsUp,
   Zap,
 } from "lucide-react";
 import type {
   AdTemplateHook,
+  PrimaryVideoFormat,
   ProductInfo,
   ProductMediaItem,
   ScriptTone,
   SmartScanPreparedData,
+  SourcePlatform,
   VideoStyleType,
   VoiceOption,
 } from "../types";
-import { AD_TEMPLATE_HOOKS, DEFAULT_SCANNED_PRODUCT, buildDefaultScenes } from "../data/mockData";
+import {
+  AD_TEMPLATE_HOOKS,
+  DEFAULT_SCANNED_PRODUCT,
+  SOURCE_PLATFORMS,
+  VIDEO_FORMATS,
+  buildDefaultScenes,
+  getVideoFormatSpec,
+  isEditorialFormat,
+  normalizeVideoFormat,
+} from "../data/mockData";
 import {
   buildClientScannedProductAsync,
+  detectSourcePlatform,
   postApiJson,
   searchProductImagesClient,
 } from "../utils/clientApi";
@@ -32,6 +49,7 @@ import { ProductVisual } from "./VisualAsset";
 
 interface ProductInputProps {
   product: ProductInfo | null;
+  activeFormat: VideoStyleType;
   smartReadySummary: {
     style: VideoStyleType;
     tone: ScriptTone;
@@ -39,8 +57,10 @@ interface ProductInputProps {
     voice: VoiceOption;
     sceneCount: number;
     webPhotoCount: number;
+    sourcePlatform?: SourcePlatform;
   } | null;
   onChangeProduct: (product: ProductInfo) => void;
+  onSelectFormatHint?: (format: PrimaryVideoFormat) => void;
   onSmartScanComplete: (data: SmartScanPreparedData) => void;
   onNext: () => void;
   onJumpToStudio: () => void;
@@ -48,23 +68,51 @@ interface ProductInputProps {
 }
 
 const SCAN_MESSAGES = [
-  "Đang quét link & phân tích thông tin sản phẩm...",
-  "Đang tìm ảnh chuẩn nét trên Internet...",
-  "Đang tự động viết kịch bản & chọn giọng đọc AI phù hợp...",
+  "Đang nhận diện nguồn & trích xuất dữ liệu gốc...",
+  "Đang tổng hợp hình ảnh chuẩn nét từ nguồn & Internet...",
+  "Đang viết kịch bản chuyên sâu & chọn giọng đọc phù hợp...",
 ];
 
 const GALLERY_ACCENTS = ["#7C3AED", "#EC4899", "#FACC15", "#22D3EE", "#A855F7", "#38BDF8"];
 
+const FORMAT_ICONS: Record<PrimaryVideoFormat, typeof ShoppingBag> = {
+  affiliate: ShoppingBag,
+  review: ThumbsUp,
+  sales: Megaphone,
+  news: Newspaper,
+  summary: BookOpen,
+};
+
+function getPlatformDisplay(platform: SourcePlatform): { label: string; colorClass: string } {
+  switch (platform) {
+    case "shopee":
+      return { label: "Shopee", colorClass: "text-orange-400" };
+    case "tiktok":
+      return { label: "TikTok", colorClass: "text-pink-400" };
+    case "youtube":
+      return { label: "YouTube", colorClass: "text-red-400" };
+    case "facebook":
+      return { label: "Facebook", colorClass: "text-blue-400" };
+    case "web":
+      return { label: "Web / Báo chí", colorClass: "text-emerald-400" };
+    default:
+      return { label: "Chủ đề trực tiếp", colorClass: "text-zinc-400" };
+  }
+}
+
 export function ProductInput({
   product,
+  activeFormat,
   smartReadySummary,
   onChangeProduct,
+  onSelectFormatHint,
   onSmartScanComplete,
   onNext,
   onJumpToStudio,
   onApplyTemplate,
 }: ProductInputProps) {
   const [linkInput, setLinkInput] = useState(product?.link || "");
+  const [preferredFormat, setPreferredFormat] = useState<"auto" | PrimaryVideoFormat>("auto");
   const [isScanning, setIsScanning] = useState(false);
   const [scanStage, setScanStage] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -78,7 +126,17 @@ export function ProductInput({
     }
   }, [product?.id]);
 
-  const handleScanProduct = async () => {
+  const detectedPlatform = detectSourcePlatform(linkInput);
+  const platformMeta = getPlatformDisplay(detectedPlatform);
+
+  const effectiveFormat: PrimaryVideoFormat =
+    preferredFormat !== "auto"
+      ? preferredFormat
+      : normalizeVideoFormat(product?.recommendedFormat || activeFormat);
+  const effectiveIsEditorial = isEditorialFormat(effectiveFormat);
+  const effectiveSpec = getVideoFormatSpec(effectiveFormat);
+
+  const handleScanSource = async (overrideInput?: string, overrideFormat?: "auto" | PrimaryVideoFormat) => {
     if (isScanning) return;
     setScanError(null);
     setIsScanning(true);
@@ -89,32 +147,37 @@ export function ProductInput({
     const t2 = window.setTimeout(() => setScanStage(2), 1900);
 
     try {
-      const trimmedLink = linkInput.trim();
+      const trimmedLink = (overrideInput ?? linkInput).trim();
+      const targetFormatHint = overrideFormat ?? preferredFormat;
 
       // If input is empty, prepare the default demo product + ready script immediately
       if (!trimmedLink) {
-        await new Promise((resolve) => window.setTimeout(resolve, 2600));
+        await new Promise((resolve) => window.setTimeout(resolve, 1800));
         const demoProduct: ProductInfo = {
           ...DEFAULT_SCANNED_PRODUCT,
           images: DEFAULT_SCANNED_PRODUCT.images.map((img) => ({ ...img })),
           benefits: [...DEFAULT_SCANNED_PRODUCT.benefits] as [string, string, string],
         };
+        const chosenFormat = targetFormatHint === "auto" ? "affiliate" : targetFormatHint;
+        const spec = getVideoFormatSpec(chosenFormat);
         onSmartScanComplete({
-          product: demoProduct,
-          recommendedStyle: "review",
-          recommendedTone: "Chân Thật - Gần Gũi",
+          product: { ...demoProduct, recommendedFormat: chosenFormat },
+          sourcePlatform: "shopee",
+          recommendedStyle: chosenFormat,
+          recommendedTone: spec.defaultTone,
           recommendedVoice: "Giọng Nữ Miền Bắc",
           recommendedAvatarName: "Linh Anh",
-          scenes: buildDefaultScenes(demoProduct, "Giọng Nữ Miền Bắc", 30),
+          scenes: buildDefaultScenes(demoProduct, "Giọng Nữ Miền Bắc", 30, chosenFormat),
           caption: `${demoProduct.name} đang ưu đãi chỉ ${demoProduct.price} (${demoProduct.soldCount} lượt bán · ${demoProduct.rating} sao)!\n- ${demoProduct.benefits[0]}\n- ${demoProduct.benefits[1]}\n- ${demoProduct.benefits[2]}\nBấm ngay giỏ hàng màu vàng góc trái kẻo hết ưu đãi nhé!`,
           hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
         });
         return;
       }
 
-      // Smart All-in-One AI Scan: calls backend when available, falls back seamlessly on GitHub Pages static hosting
       type ScanApiPayload = {
         link?: string;
+        sourcePlatform?: SourcePlatform;
+        sourceAuthor?: string;
         name?: string;
         price?: string;
         originalPrice?: string;
@@ -144,42 +207,54 @@ export function ProductInput({
 
       const apiRes = await postApiJson<ScanApiPayload>("/api/scan-product", {
         url: trimmedLink,
+        preferredFormat: targetFormatHint,
       });
 
       let data: ScanApiPayload;
       if (apiRes.ok && apiRes.data.name) {
         data = apiRes.data;
-        // If backend returned fewer than 4 real images, automatically top up via browser Internet search!
         const existingUrls = Array.isArray(data.verifiedImageUrls) ? data.verifiedImageUrls : [];
+        const scannedEditorial = isEditorialFormat(data.recommendedStyle);
         if (existingUrls.length < 4 && data.name) {
-          const clientTopUp = await searchProductImagesClient(data.name, 6, 0, existingUrls);
+          const clientTopUp = await searchProductImagesClient(
+            data.name,
+            6,
+            0,
+            existingUrls,
+            scannedEditorial
+          );
           data = { ...data, verifiedImageUrls: clientTopUp };
         }
       } else if (!apiRes.ok && apiRes.staticFallback) {
-        data = await buildClientScannedProductAsync(trimmedLink);
+        data = await buildClientScannedProductAsync(trimmedLink, targetFormatHint);
       } else {
         const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
-        throw new Error(errMsg || "Không thể quét thông tin từ đường dẫn này.");
+        throw new Error(errMsg || "Không thể trích xuất dữ liệu từ đường dẫn này.");
       }
 
       const resolvedName = (data.name || "").trim();
       if (!resolvedName) {
-        throw new Error("Không thể quét thông tin từ đường dẫn này.");
+        throw new Error("Không thể trích xuất thông tin từ nguồn này.");
       }
 
       const elapsed = Date.now() - startTime;
-      if (elapsed < 1800) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1800 - elapsed));
+      if (elapsed < 1600) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1600 - elapsed));
       }
 
-      const variant: NonNullable<ProductMediaItem["artVariant"]> = data.artVariant || "tech";
+      const recStyle = normalizeVideoFormat(data.recommendedStyle);
+      const recSpec = getVideoFormatSpec(recStyle);
+      const srcPlatform = data.sourcePlatform || detectSourcePlatform(trimmedLink);
+      const variant: NonNullable<ProductMediaItem["artVariant"]> =
+        data.artVariant || (recSpec.isEditorial ? (recStyle === "news" ? "news" : "summary") : "tech");
+
       const labels = data.imageLabels || [
-        "Ảnh tổng thể sản phẩm",
-        "Cận cảnh chất liệu & chi tiết",
-        "Trải nghiệm sử dụng thực tế",
-        "Tính năng nổi bật",
-        "Màu sắc & kích thước",
-        "Đóng gói thực tế",
+        "Ảnh tiêu điểm chính",
+        "Bối cảnh & chi tiết thực tế",
+        "Điểm nhấn cốt lõi",
+        "Góc nhìn bổ trợ",
+        "Ảnh minh họa thêm",
+        "Khung hình tổng kết",
       ];
       const webUrls = Array.isArray(data.verifiedImageUrls) ? data.verifiedImageUrls : [];
 
@@ -195,18 +270,21 @@ export function ProductInput({
       const scannedProduct: ProductInfo = {
         id: `scanned-${Date.now()}`,
         link: data.link || trimmedLink,
+        sourcePlatform: srcPlatform,
+        sourceAuthor: data.sourceAuthor,
+        recommendedFormat: recStyle,
         name: resolvedName,
-        price: data.price || "149.000đ",
-        originalPrice: data.originalPrice || "",
-        soldCount: data.soldCount || "1,5k",
+        price: data.price || (recSpec.isEditorial ? recSpec.shortName : "149.000đ"),
+        originalPrice: recSpec.isEditorial ? "" : data.originalPrice || "",
+        soldCount: data.soldCount || (recSpec.isEditorial ? "Đang thịnh hành" : "1,5k"),
         rating: data.rating || "4.9",
-        reviewCount: data.reviewCount || "380",
-        category: data.category || "Phụ Kiện",
+        reviewCount: data.reviewCount || (recSpec.isEditorial ? "Mới cập nhật" : "380"),
+        category: data.category || recSpec.shortName,
         description: data.description || "",
         benefits: data.benefits || [
-          "Chất lượng bền đẹp, thiết kế tối ưu trải nghiệm thực tế",
-          "Tiện dụng trong sinh hoạt và sử dụng hằng ngày",
-          "Mức giá ưu đãi dễ chốt đơn trên Shopee & TikTok Shop",
+          "Điểm nổi bật cốt lõi thu hút người xem ngay từ đầu",
+          "Dữ kiện thực tế rõ ràng, trực quan và dễ hiểu",
+          "Giá trị nổi bật giúp tăng tương tác và chuyển đổi",
         ],
         images: scannedImages,
       };
@@ -226,26 +304,29 @@ export function ProductInput({
               imageId: imagePool[idx % imagePool.length]?.id || scannedImages[0].id,
               voice: recVoice,
             }))
-          : buildDefaultScenes(scannedProduct, recVoice, 30);
+          : buildDefaultScenes(scannedProduct, recVoice, 30, recStyle);
 
       onSmartScanComplete({
         product: scannedProduct,
-        recommendedStyle: data.recommendedStyle || "review",
-        recommendedTone: data.recommendedTone || "Chân Thật - Gần Gũi",
+        sourcePlatform: srcPlatform,
+        recommendedStyle: recStyle,
+        recommendedTone: data.recommendedTone || recSpec.defaultTone,
         recommendedVoice: recVoice,
         recommendedAvatarName: data.recommendedAvatarName || "Linh Anh",
         scenes: preparedScenes,
         caption:
           data.caption ||
-          `${scannedProduct.name} giá chỉ ${scannedProduct.price}!\n- ${scannedProduct.benefits[0]}\n- ${scannedProduct.benefits[1]}\n- ${scannedProduct.benefits[2]}\nBấm ngay giỏ hàng góc trái kẻo hết ưu đãi!`,
+          `${scannedProduct.name}\n- ${scannedProduct.benefits[0]}\n- ${scannedProduct.benefits[1]}\n- ${scannedProduct.benefits[2]}`,
         hashtags:
           Array.isArray(data.hashtags) && data.hashtags.length > 0
             ? data.hashtags
-            : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
+            : recSpec.isEditorial
+              ? ["#vidsale", "#tintuc", "#tomtat", "#kienthuc", "#xuhuong", "#videoai"]
+              : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#banhang"],
       });
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Đã có lỗi xảy ra khi quét link sản phẩm.";
+        err instanceof Error ? err.message : "Đã có lỗi xảy ra khi quét dữ liệu từ nguồn này.";
       setScanError(msg);
     } finally {
       window.clearTimeout(t1);
@@ -260,22 +341,24 @@ export function ProductInput({
     setScanError(null);
     const nextRound = webSearchRound + 1;
     setWebSearchRound(nextRound);
+    const editorial = isEditorialFormat(product.recommendedFormat || activeFormat);
     try {
       const apiRes = await postApiJson<{ images?: string[]; error?: string }>(
         "/api/search-images",
-        { query: product.name.trim() }
+        { query: product.name.trim(), isEditorial: editorial }
       );
 
       let urls: string[] = [];
       if (apiRes.ok && Array.isArray(apiRes.data.images) && apiRes.data.images.length > 0) {
         urls = apiRes.data.images;
       } else {
-        // Static GitHub Pages OR empty backend result -> fetch crisp real product images directly from Internet
-        urls = await searchProductImagesClient(product.name.trim(), 6, nextRound);
+        urls = await searchProductImagesClient(product.name.trim(), 6, nextRound, [], editorial);
       }
 
       if (urls.length === 0) {
-        setScanError("Không tìm thấy ảnh mới phù hợp từ Internet cho tên sản phẩm này. Bạn có thể tải ảnh thật từ máy.");
+        setScanError(
+          "Không tìm thấy ảnh mới phù hợp từ Internet cho tiêu đề này. Bạn có thể tải ảnh từ máy."
+        );
         return;
       }
 
@@ -288,7 +371,7 @@ export function ProductInput({
         })),
       });
     } catch (err: unknown) {
-      setScanError(err instanceof Error ? err.message : "Lỗi tìm ảnh sản phẩm.");
+      setScanError(err instanceof Error ? err.message : "Lỗi tìm ảnh minh họa.");
     } finally {
       setSearchingImages(false);
     }
@@ -296,25 +379,32 @@ export function ProductInput({
 
   const handleManualEntry = () => {
     setScanError(null);
+    const targetFmt: PrimaryVideoFormat =
+      preferredFormat === "auto" ? normalizeVideoFormat(activeFormat) : preferredFormat;
+    const isEd = isEditorialFormat(targetFmt);
     const manualProduct: ProductInfo = product
-      ? { ...product }
+      ? { ...product, recommendedFormat: targetFmt }
       : {
           ...DEFAULT_SCANNED_PRODUCT,
           id: `manual-${Date.now()}`,
           link: linkInput.trim(),
+          sourcePlatform: detectSourcePlatform(linkInput),
+          recommendedFormat: targetFmt,
           name: "",
-          price: "",
+          price: isEd ? (targetFmt === "news" ? "Bản tin 30s" : "Tóm tắt 3 ý") : "",
           originalPrice: "",
-          soldCount: "1,2k",
+          soldCount: isEd ? "Đang thịnh hành" : "1,2k",
           rating: "4.9",
-          reviewCount: "320",
+          reviewCount: isEd ? "Mới cập nhật" : "320",
           description: "",
           benefits: ["", "", ""],
           images: DEFAULT_SCANNED_PRODUCT.images.map((img, i) => ({
             ...img,
+            artVariant: isEd ? (targetFmt === "news" ? "news" : "summary") : img.artVariant,
             selected: i < 4,
           })),
         };
+    onSelectFormatHint?.(targetFmt);
     onChangeProduct(manualProduct);
   };
 
@@ -324,7 +414,7 @@ export function ProductInput({
 
     const uploadedItems: ProductMediaItem[] = files.map((file, idx) => ({
       id: `user-img-${Date.now()}-${idx}`,
-      label: file.name.replace(/\.[^.]+$/, "").slice(0, 26) || `Ảnh thật ${idx + 1}`,
+      label: file.name.replace(/\.[^.]+$/, "").slice(0, 26) || `Ảnh tải lên ${idx + 1}`,
       imageUrl: URL.createObjectURL(file),
       artVariant: "tech",
       accentHex: "#FACC15",
@@ -357,49 +447,146 @@ export function ProductInput({
 
   const selectedImageCount = product ? product.images.filter((i) => i.selected).length : 0;
   const canContinue = Boolean(product && product.name.trim().length > 0 && selectedImageCount > 0);
+  const summaryFormatSpec = smartReadySummary
+    ? getVideoFormatSpec(smartReadySummary.style)
+    : null;
 
   return (
     <div className="space-y-10">
-      {/* Hero Input Area */}
+      {/* Hero Multi-Source Input Area */}
       <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-6 sm:p-8 lg:p-10">
         <div className="max-w-3xl">
           <p className="text-sm font-semibold text-[#EC4899]">
-            Bước 1 · Bắt đầu với sản phẩm của bạn
+            Bước 1 · Chọn định dạng & nguồn nội dung
           </p>
           <h1
-            className="mt-2 text-3xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight text-white leading-[1.15]"
+            className="mt-2 text-3xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight text-white leading-[1.15]"
             style={{ textWrap: "balance" }}
           >
-            Dán link sản phẩm, VidSale lo phần còn lại
+            Dán link đa nền tảng hoặc chủ đề, VidSale dựng trọn bộ video
           </h1>
-          <p className="mt-3 text-base text-zinc-400">
-            Ai cũng có thể làm Affiliate - Không cần lộ mặt, không cần biết edit. Quét 1 lần: AI tự tìm ảnh chuẩn nét, viết sẵn kịch bản 4 cảnh và chọn giọng đọc phù hợp để bạn duyệt ngay.
+          <p className="mt-3 text-sm sm:text-base text-zinc-400 leading-relaxed">
+            Hỗ trợ trực tiếp <strong className="text-zinc-200">Shopee, TikTok, YouTube, Facebook và trang Web/Báo chí</strong> — tự trích xuất tiêu đề, ảnh gốc và viết kịch bản chuyên sâu cho 5 định dạng: Tin tức, Tóm tắt, Bán hàng, Review & Affiliate.
           </p>
         </div>
 
-        {/* Link Input & Action Buttons */}
-        <div className="mt-7 space-y-4">
+        {/* 1. Compact Format Selector Bar (Auto + 5 Core Video Formats) */}
+        <div className="mt-6 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-400">
+              Loại video muốn tạo
+            </span>
+            <span className="text-xs text-zinc-500">
+              {preferredFormat === "auto"
+                ? "AI tự chọn định dạng tối ưu theo đường dẫn"
+                : effectiveSpec.framework}
+            </span>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#262634] bg-[#101016] p-1.5"
+            role="radiogroup"
+            aria-label="Chọn định dạng video"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={preferredFormat === "auto"}
+              onClick={() => setPreferredFormat("auto")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                preferredFormat === "auto"
+                  ? "bg-[#7C3AED] text-white"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Tự Động Theo Link</span>
+            </button>
+
+            {VIDEO_FORMATS.map((fmt) => {
+              const Icon = FORMAT_ICONS[fmt.id];
+              const active = preferredFormat === fmt.id;
+              return (
+                <button
+                  key={fmt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => {
+                    setPreferredFormat(fmt.id);
+                    onSelectFormatHint?.(fmt.id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? "bg-[#232038] text-white ring-1 ring-[#7C3AED]"
+                      : "text-zinc-400 hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" style={{ color: active ? fmt.accentHex : undefined }} />
+                  <span>{fmt.shortName}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. Multi-Source URL / Topic Input & Actions */}
+        <div className="mt-5 space-y-3.5">
           <div className="relative">
-            <Link2 className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-zinc-500" />
-            <input
-              type="url"
+            <Link2 className="pointer-events-none absolute left-3.5 top-4 h-5 w-5 text-zinc-500" />
+            <textarea
+              rows={2}
               value={linkInput}
-              onChange={(e) => setLinkInput(e.target.value)}
+              onChange={(e) => setLinkInput(e.target.value.replace(/[\r\n]+/g, " "))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  handleScanProduct();
+                  handleScanSource();
                 }
               }}
-              placeholder="Dán link Shopee / TikTok Shop vào đây... VD: https://shopee.vn/..."
-              className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] py-4 pl-12 pr-4 text-base text-white placeholder:text-zinc-500 focus:border-[#7C3AED] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30"
+              placeholder="Dán link: shopee, tiktok, youtube, web, tin tức,..."
+              className={`block w-full resize-none rounded-xl border border-[#2F2F3E] bg-[#0F0F13] py-3.5 sm:py-4 pl-11 ${
+                linkInput.trim().length > 0 ? "pr-28 sm:pr-32" : "pr-4"
+              } min-h-[64px] sm:min-h-[56px] sm:h-[56px] text-sm sm:text-base leading-snug text-white placeholder:text-zinc-400 focus:border-[#7C3AED] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30`}
             />
+            {linkInput.trim().length > 0 && (
+              <span
+                className={`pointer-events-none absolute right-3.5 top-4 text-xs font-semibold whitespace-nowrap ${platformMeta.colorClass}`}
+              >
+                {platformMeta.label}
+              </span>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Quick-Try Platform Presets (Zero-pill clean inline row) */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-zinc-400">
+            <span className="text-zinc-500 font-medium">Thử nhanh nguồn:</span>
+            {SOURCE_PLATFORMS.map((src, idx) => (
+              <span key={src.id} className="inline-flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={isScanning}
+                  onClick={() => {
+                    setLinkInput(src.sampleUrl);
+                    setPreferredFormat(src.sampleFormat);
+                    onSelectFormatHint?.(src.sampleFormat);
+                    handleScanSource(src.sampleUrl, src.sampleFormat);
+                  }}
+                  className="font-semibold text-zinc-300 hover:text-[#FACC15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  {src.shortLabel}
+                </button>
+                {idx < SOURCE_PLATFORMS.length - 1 && (
+                  <span aria-hidden="true" className="text-zinc-700">·</span>
+                )}
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               type="button"
-              onClick={handleScanProduct}
+              onClick={() => handleScanSource()}
               disabled={isScanning}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-6 py-3.5 text-sm sm:text-base font-bold text-white transition-all duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer whitespace-nowrap"
             >
@@ -408,7 +595,7 @@ export function ProductInput({
               ) : (
                 <Sparkles className="h-5 w-5" />
               )}
-              <span>{isScanning ? "AI đang quét & chuẩn bị video..." : "Quét Sản Phẩm Bằng AI"}</span>
+              <span>{isScanning ? "AI đang phân tích & dựng video..." : "Phân Tích Nguồn & Tạo Video AI"}</span>
             </button>
 
             <button
@@ -418,7 +605,7 @@ export function ProductInput({
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#323242] bg-[#1E1E26] px-5 py-3.5 text-sm sm:text-base font-semibold text-zinc-200 transition-colors hover:border-[#7C3AED] hover:text-white cursor-pointer whitespace-nowrap"
             >
               <Edit3 className="h-4 w-4" />
-              <span>Nhập Tay Thông Tin</span>
+              <span>Tự Nhập Nội Dung</span>
             </button>
           </div>
         </div>
@@ -428,7 +615,7 @@ export function ProductInput({
           <div className="mt-5 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200 flex items-start gap-2.5">
             <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-red-300">Lưu ý khi quét sản phẩm</p>
+              <p className="font-semibold text-red-300">Lưu ý khi phân tích nguồn</p>
               <p className="mt-0.5 text-red-200/90">{scanError}</p>
             </div>
           </div>
@@ -468,22 +655,33 @@ export function ProductInput({
           </div>
         )}
 
-        {/* Scanned / Editable Product Card */}
+        {/* Scanned / Editable Content Card */}
         {product && !isScanning && (
           <div className="mt-8 border-t border-[#252530] pt-8 space-y-8">
             {/* Smart AI Ready Summary Bar */}
-            {smartReadySummary && (
+            {smartReadySummary && summaryFormatSpec && (
               <div className="rounded-2xl border border-[#7C3AED]/45 bg-[#1B162C] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#FACC15] flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span>VidSale AI đã xử lý sẵn trọn bộ video cho sản phẩm này</span>
+                    <span>VidSale AI đã chuẩn bị trọn bộ video sẵn sàng phát & tải xuống</span>
                   </p>
                   <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed">
-                    Ảnh chuẩn Internet: <strong className="text-white">{smartReadySummary.webPhotoCount} ảnh</strong>
-                    {" · "}Kịch bản: <strong className="text-white">{smartReadySummary.sceneCount} cảnh</strong>
-                    {" · "}Phong cách: <strong className="text-white">{smartReadySummary.style === "unbox" ? "Mở Hộp (Unbox)" : "Review Thật"}</strong>
-                    {" · "}MC & Giọng đọc: <strong className="text-white">{smartReadySummary.avatarName} ({smartReadySummary.voice})</strong>
+                    Định dạng: <strong className="text-white">{summaryFormatSpec.name}</strong>
+                    {smartReadySummary.sourcePlatform && smartReadySummary.sourcePlatform !== "manual" && (
+                      <>
+                        {" · "}Nguồn:{" "}
+                        <strong className="text-white">
+                          {getPlatformDisplay(smartReadySummary.sourcePlatform).label}
+                        </strong>
+                      </>
+                    )}
+                    {" · "}Ảnh chuẩn nét:{" "}
+                    <strong className="text-white tabular-nums">{smartReadySummary.webPhotoCount} ảnh</strong>
+                    {" · "}MC & Giọng:{" "}
+                    <strong className="text-white">
+                      {smartReadySummary.avatarName} ({smartReadySummary.voice})
+                    </strong>
                   </p>
                 </div>
 
@@ -493,7 +691,7 @@ export function ProductInput({
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-5 py-3 text-sm font-extrabold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Play className="h-4 w-4 fill-[#0F0F0F]" />
-                  <span>Xem & Chỉnh Sửa Video Ngay</span>
+                  <span>Xem & Xuất Video Ngay</span>
                 </button>
               </div>
             )}
@@ -502,46 +700,66 @@ export function ProductInput({
             <div className="flex flex-wrap items-baseline justify-between gap-4">
               <div>
                 <h2 className="text-xl font-bold text-white">
-                  {product.name || "Thông tin sản phẩm của bạn"}
+                  {product.name || (effectiveIsEditorial ? "Tiêu đề nội dung của bạn" : "Thông tin sản phẩm của bạn")}
                 </h2>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-400">
-                  <span className="font-mono font-bold text-[#FACC15] tabular-nums">
-                    {product.price || "Chưa nhập giá"}
+                  <span className="font-semibold text-[#C4B5FD]">
+                    {effectiveSpec.name}
                   </span>
-                  {product.originalPrice && (
-                    <span className="line-through text-zinc-500 font-mono tabular-nums">
-                      {product.originalPrice}
-                    </span>
-                  )}
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">Đã bán {product.soldCount}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 tabular-nums text-zinc-200">
-                    <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
-                    {product.rating} sao ({product.reviewCount} đánh giá)
-                  </span>
-                  {product.category && (
+                  {product.sourcePlatform && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-zinc-300">{product.category}</span>
+                      <span className={getPlatformDisplay(product.sourcePlatform).colorClass}>
+                        {getPlatformDisplay(product.sourcePlatform).label}
+                      </span>
+                    </>
+                  )}
+                  {!effectiveIsEditorial && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono font-bold text-[#FACC15] tabular-nums">
+                        {product.price || "Chưa nhập giá"}
+                      </span>
+                      {product.originalPrice && (
+                        <span className="line-through text-zinc-500 font-mono tabular-nums">
+                          {product.originalPrice}
+                        </span>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">Đã bán {product.soldCount}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums text-zinc-200">
+                        <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
+                        {product.rating}
+                      </span>
+                    </>
+                  )}
+                  {effectiveIsEditorial && product.sourceAuthor && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-zinc-300">Nguồn: {product.sourceAuthor}</span>
                     </>
                   )}
                 </div>
               </div>
               <p className="text-xs text-zinc-400">
-                Kiểm tra nhanh và sửa trực tiếp nếu muốn thay đổi thông tin.
+                Kiểm tra nhanh và sửa trực tiếp nội dung bên dưới nếu cần.
               </p>
             </div>
 
-            {/* 6 Selectable Product Photos + Search Internet & Upload Real Photos */}
+            {/* 6 Selectable Visuals + Internet Search & Local Upload */}
             <div>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                 <div>
                   <h3 className="text-sm font-semibold text-white">
-                    Ảnh sản phẩm đưa vào video (tự động tìm ảnh chuẩn nét trên Internet)
+                    {effectiveIsEditorial
+                      ? "Hình ảnh minh họa đưa vào video (tự lấy từ nguồn & Internet)"
+                      : "Ảnh sản phẩm đưa vào video (tự lấy từ link & Internet)"}
                   </h3>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    AI tự động rà soát và xóa logo shop bán hàng / nguồn web, giữ nguyên logo thương hiệu trên sản phẩm.
+                    {effectiveIsEditorial
+                      ? "Chọn các khung hình sát nội dung nhất — bạn có thể tìm thêm ảnh trên Internet hoặc tải ảnh từ máy."
+                      : "AI tự rà soát xóa logo shop bán hàng / nguồn web, giữ nguyên logo thương hiệu sản phẩm."}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -621,58 +839,103 @@ export function ProductInput({
               </div>
             </div>
 
-            {/* Editable Fields Grid */}
+            {/* Adaptive Editable Fields Grid (Editorial vs Commercial) */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="space-y-4">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Tên sản phẩm
+                    {effectiveIsEditorial ? "Tiêu đề bản tin / Chủ đề tóm tắt" : "Tên sản phẩm"}
                   </label>
                   <input
                     type="text"
                     value={product.name}
                     onChange={(e) => onChangeProduct({ ...product, name: e.target.value })}
-                    placeholder="VD: Quần Ống Rộng Nữ Ống Suông Cạp Cao"
+                    placeholder={
+                      effectiveIsEditorial
+                        ? "VD: AI Tạo Sinh Thay Đổi Ngành TMĐT Việt Nam 2026"
+                        : "VD: Quần Ống Rộng Nữ Ống Suông Cạp Cao"
+                    }
                     className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                      Giá bán ưu đãi
-                    </label>
-                    <input
-                      type="text"
-                      value={product.price}
-                      onChange={(e) => onChangeProduct({ ...product, price: e.target.value })}
-                      placeholder="30.000đ"
-                      className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
-                    />
+                {effectiveIsEditorial ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                        Nguồn / Tác giả / Kênh
+                      </label>
+                      <input
+                        type="text"
+                        value={product.sourceAuthor || ""}
+                        onChange={(e) =>
+                          onChangeProduct({ ...product, sourceAuthor: e.target.value })
+                        }
+                        placeholder="VD: VnExpress, YouTube..."
+                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                        Chuyên mục hiển thị
+                      </label>
+                      <input
+                        type="text"
+                        value={product.category || ""}
+                        onChange={(e) =>
+                          onChangeProduct({ ...product, category: e.target.value })
+                        }
+                        placeholder="VD: Công nghệ, Kinh tế..."
+                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                      Giá gốc
-                    </label>
-                    <input
-                      type="text"
-                      value={product.originalPrice}
-                      onChange={(e) => onChangeProduct({ ...product, originalPrice: e.target.value })}
-                      placeholder="89.000đ"
-                      className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
-                    />
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                        Giá bán ưu đãi
+                      </label>
+                      <input
+                        type="text"
+                        value={product.price}
+                        onChange={(e) => onChangeProduct({ ...product, price: e.target.value })}
+                        placeholder="30.000đ"
+                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                        Giá gốc
+                      </label>
+                      <input
+                        type="text"
+                        value={product.originalPrice}
+                        onChange={(e) =>
+                          onChangeProduct({ ...product, originalPrice: e.target.value })
+                        }
+                        placeholder="89.000đ"
+                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Mô tả ngắn
+                    {effectiveIsEditorial
+                      ? "Tóm tắt nội dung gốc / Bối cảnh bài viết"
+                      : "Mô tả ngắn sản phẩm"}
                   </label>
                   <textarea
                     rows={3}
                     value={product.description}
                     onChange={(e) => onChangeProduct({ ...product, description: e.target.value })}
-                    placeholder="Mô tả chất liệu, công dụng nổi bật của sản phẩm..."
+                    placeholder={
+                      effectiveIsEditorial
+                        ? "Dán đoạn bài viết, ghi chú tin tức hoặc tóm tắt video gốc vào đây..."
+                        : "Mô tả chất liệu, công dụng nổi bật của sản phẩm..."
+                    }
                     className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none resize-none"
                   />
                 </div>
@@ -680,7 +943,9 @@ export function ProductInput({
 
               <div className="space-y-4">
                 <label className="block text-xs font-semibold text-zinc-300">
-                  3 lợi ích chính đưa vào kịch bản (AI tự điền, bạn có thể sửa)
+                  {effectiveIsEditorial
+                    ? "3 dữ kiện / ý cốt lõi đưa vào kịch bản (AI tự rút gọn, bạn có thể sửa)"
+                    : "3 lợi ích chính đưa vào kịch bản (AI tự điền, bạn có thể sửa)"}
                 </label>
                 {([0, 1, 2] as const).map((idx) => (
                   <div key={idx} className="flex items-start gap-2.5">
@@ -691,7 +956,11 @@ export function ProductInput({
                       type="text"
                       value={product.benefits[idx]}
                       onChange={(e) => updateBenefit(idx, e.target.value)}
-                      placeholder={`Lợi ích chính thứ ${idx + 1}...`}
+                      placeholder={
+                        effectiveIsEditorial
+                          ? `Ý cốt lõi / dữ kiện số ${idx + 1}...`
+                          : `Lợi ích chính thứ ${idx + 1}...`
+                      }
                       className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                     />
                   </div>
@@ -705,8 +974,8 @@ export function ProductInput({
         <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-t border-[#23232E] pt-6">
           <p className="text-xs text-zinc-400">
             {canContinue
-              ? "Bạn có thể tùy chỉnh thêm Phong Cách / Giọng Đọc ở Bước 2–3, hoặc vào thẳng Studio Bước 4 để xem & xuất video ngay."
-              : "Hãy quét link sản phẩm hoặc nhập tay tên sản phẩm và chọn ít nhất 1 ảnh để tiếp tục."}
+              ? "Tùy chỉnh thêm định dạng, nhạc nền & giọng đọc ở Bước 2–3, hoặc vào thẳng Studio Bước 4 để xem & xuất video."
+              : "Dán link: shopee, tiktok, youtube, web, tin tức,... hoặc tự nhập nội dung để bắt đầu."}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             {canContinue && smartReadySummary && (
@@ -736,15 +1005,15 @@ export function ProductInput({
         </div>
       </section>
 
-      {/* 5 Ready-to-use Ad Video Templates */}
+      {/* 5 Expert Format Templates (1 per Format: Affiliate, News, Summary, Sales, Review) */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white">
-              Mẫu Video Quảng Cáo Có Sẵn
+              Khung Kịch Bản Chuyên Gia Theo 5 Định Dạng
             </h2>
             <p className="mt-1 text-sm text-zinc-400">
-              Chọn 1 trong 5 mẫu kịch bản mở đầu thu hút nhất — tự điền thẳng vào trình chỉnh sửa để bạn đổi tên sản phẩm là đăng ngay.
+              Chọn nhanh 1 khung kịch bản chuẩn thực chiến — nạp thẳng vào Studio Bước 4 để chỉnh chữ và xuất video ngay.
             </p>
           </div>
         </div>
@@ -758,13 +1027,13 @@ export function ProductInput({
               className="group flex flex-col justify-between rounded-2xl border border-[#252530] bg-[#16161C] p-5 text-left transition-all duration-150 hover:border-[#EC4899]/70 hover:bg-[#1B1924] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899]"
             >
               <div>
-                <div className="flex items-center justify-between text-xs text-zinc-400">
-                  <span className="font-semibold text-[#EC4899]">
+                <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                  <span className="font-semibold text-[#EC4899] whitespace-nowrap">
                     0{index + 1}. {tpl.tag}
                   </span>
-                  <span>{tpl.title}</span>
+                  <span className="truncate">{tpl.title}</span>
                 </div>
-                <p className="mt-3 text-base font-semibold leading-relaxed text-white">
+                <p className="mt-3 text-sm sm:text-base font-semibold leading-relaxed text-white">
                   “{tpl.hookText}”
                 </p>
               </div>
@@ -772,7 +1041,7 @@ export function ProductInput({
               <div className="mt-5 flex items-center justify-between border-t border-[#252532] pt-3.5 text-xs font-semibold text-[#FACC15]">
                 <span className="inline-flex items-center gap-1.5">
                   <Zap className="h-3.5 w-3.5 fill-[#FACC15]" />
-                  Dùng mẫu kịch bản này
+                  Dùng khung kịch bản này
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
               </div>

@@ -3,9 +3,13 @@ import type {
   AdTemplateHook,
   DashboardDayMetric,
   IdeaProduct,
+  PrimaryVideoFormat,
   ProductInfo,
   SavedVideo,
   ScriptScene,
+  SourcePlatform,
+  VideoFormatSpec,
+  VideoStyleType,
 } from "../types";
 
 import imgPantsMain from "../assets/images/product_wide_pants_main_1797350346370.jpg";
@@ -23,9 +27,162 @@ export const IMG_AVATAR_LINH_ANH = imgAvatarLinhAnh;
 export const IMG_AVATAR_MINH_ANH = imgAvatarMinhAnh;
 export const IMG_AVATAR_QUOC_BAO = imgAvatarQuocBao;
 
+export const VIDEO_FORMATS: VideoFormatSpec[] = [
+  {
+    id: "affiliate",
+    name: "Video Affiliate",
+    shortName: "Affiliate",
+    tagline: "Tối ưu chuyển đổi gắn giỏ hàng Shopee / TikTok Shop, giữ chân 3 giây đầu.",
+    framework: "Hook 3s → Nỗi đau → 3 Lợi ích + Social Proof → Giỏ hàng vàng",
+    structureSteps: ["HOOK 3s", "VẤN ĐỀ", "3 LỢI ÍCH + BẰNG CHỨNG", "CTA GIỎ HÀNG"],
+    bestFor: "Shopee, TikTok Shop, KOC gắn link",
+    isEditorial: false,
+    defaultTone: "Chân Thật - Gần Gũi",
+    defaultBgm: "upbeat",
+    defaultCaptionStyle: "highlight",
+    defaultAspectRatio: "9:16",
+    accentHex: "#FACC15",
+  },
+  {
+    id: "review",
+    name: "Review & Mở Hộp",
+    shortName: "Review",
+    tagline: "Trải nghiệm thật tay, đánh giá khách quan ưu & điểm lưu ý để tạo niềm tin cao.",
+    framework: "Ấn tượng đầu → Test thực tế → Ưu điểm & Ai nên mua → Kết luận",
+    structureSteps: ["MỞ HỘP / ẤN TƯỢNG", "TEST THỰC TẾ", "ƯU ĐIỂM NỔI BẬT", "KẾT LUẬN MUA"],
+    bestFor: "TikTok, YouTube Shorts, Reels",
+    isEditorial: false,
+    defaultTone: "Chân Thật - Gần Gũi",
+    defaultBgm: "chill",
+    defaultCaptionStyle: "highlight",
+    defaultAspectRatio: "9:16",
+    accentHex: "#EC4899",
+  },
+  {
+    id: "sales",
+    name: "Bán Hàng / Marketing",
+    shortName: "Bán Hàng",
+    tagline: "Kịch bản PAS/AIDA đánh trúng nhu cầu khách hàng, nhấn ưu đãi và thúc đẩy inbox/đặt mua.",
+    framework: "Đánh trúng nỗi đau → Hệ quả → Giải pháp & Offer → Thúc đẩy hành động",
+    structureSteps: ["NỖI ĐAU KHÁCH HÀNG", "GIẢI PHÁP KHÁC BIỆT", "ƯU ĐÃI & CAM KẾT", "CHỐT ĐƠN NGAY"],
+    bestFor: "Facebook Ads, Reels, Website bán hàng",
+    isEditorial: false,
+    defaultTone: "Chốt Sale Mạnh Mẽ",
+    defaultBgm: "upbeat",
+    defaultCaptionStyle: "highlight",
+    defaultAspectRatio: "9:16",
+    accentHex: "#7C3AED",
+  },
+  {
+    id: "news",
+    name: "Tin Tức / Điểm Tin",
+    shortName: "Tin Tức",
+    tagline: "Phong cách bản tin nhanh 5W1H sắc gọn, có thanh tiêu đề thời sự chuẩn truyền hình.",
+    framework: "Tiêu điểm nóng → Diễn biến 5W1H → Tác động thực tế → Góc nhìn & Thảo luận",
+    structureSteps: ["TIÊU ĐIỂM NÓNG", "DIỄN BIẾN 5W1H", "TÁC ĐỘNG & BỐI CẢNH", "GÓC NHÌN / BÌNH LUẬN"],
+    bestFor: "Báo điện tử, Facebook Watch, TikTok News",
+    isEditorial: true,
+    defaultTone: "Bản Tin Chuyên Nghiệp",
+    defaultBgm: "news",
+    defaultCaptionStyle: "broadcast",
+    defaultAspectRatio: "9:16",
+    accentHex: "#38BDF8",
+  },
+  {
+    id: "summary",
+    name: "Tóm Tắt Nội Dung",
+    shortName: "Tóm Tắt",
+    tagline: "Cô đọng video YouTube dài, bài blog hoặc podcast thành 3–5 ý cốt lõi dễ nhớ.",
+    framework: "Luận điểm chính → 3 Bài học cốt lõi → Ứng dụng thực tế → Kêu gọi lưu/follow",
+    structureSteps: ["LUẬN ĐIỂM CHÍNH", "Ý CỐT LÕI 1 & 2", "BÀI HỌC ĐẮT GIÁ NHẤT", "ỨNG DỤNG & LƯU LẠI"],
+    bestFor: "YouTube, Blog, Sách, Podcast, Web",
+    isEditorial: true,
+    defaultTone: "Kể Chuyện Cuốn Hút",
+    defaultBgm: "chill",
+    defaultCaptionStyle: "minimal",
+    defaultAspectRatio: "9:16",
+    accentHex: "#10B981",
+  },
+];
+
+export function normalizeVideoFormat(style?: VideoStyleType): PrimaryVideoFormat {
+  if (!style || style === "unbox") return "review";
+  return style;
+}
+
+export function getVideoFormatSpec(style?: VideoStyleType): VideoFormatSpec {
+  const normalized = normalizeVideoFormat(style);
+  return VIDEO_FORMATS.find((f) => f.id === normalized) || VIDEO_FORMATS[0];
+}
+
+export function isEditorialFormat(style?: VideoStyleType): boolean {
+  return getVideoFormatSpec(style).isEditorial;
+}
+
+export interface SourcePlatformSpec {
+  id: SourcePlatform;
+  label: string;
+  shortLabel: string;
+  accentHex: string;
+  sampleUrl: string;
+  sampleFormat: PrimaryVideoFormat;
+  sampleDescription: string;
+}
+
+export const SOURCE_PLATFORMS: SourcePlatformSpec[] = [
+  {
+    id: "shopee",
+    label: "Shopee",
+    shortLabel: "Shopee",
+    accentHex: "#F97316",
+    sampleUrl: "https://shopee.vn/quan-ong-rong-nu-ong-suong-cap-cao-hack-dang-i.8829104.19283746",
+    sampleFormat: "affiliate",
+    sampleDescription: "Quần Ống Rộng Cạp Cao · Affiliate",
+  },
+  {
+    id: "tiktok",
+    label: "TikTok / Shop",
+    shortLabel: "TikTok",
+    accentHex: "#EC4899",
+    sampleUrl: "https://www.tiktok.com/@reviewcongnghe/video/7362819201948102913",
+    sampleFormat: "review",
+    sampleDescription: "Link TikTok · Review sản phẩm",
+  },
+  {
+    id: "youtube",
+    label: "YouTube",
+    shortLabel: "YouTube",
+    accentHex: "#EF4444",
+    sampleUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    sampleFormat: "summary",
+    sampleDescription: "Link YouTube · Tóm tắt nội dung",
+  },
+  {
+    id: "facebook",
+    label: "Facebook / Reels",
+    shortLabel: "Facebook",
+    accentHex: "#3B82F6",
+    sampleUrl: "https://www.facebook.com/reel/1049283746192837",
+    sampleFormat: "sales",
+    sampleDescription: "Link Facebook · Video bán hàng",
+  },
+  {
+    id: "web",
+    label: "Web / Báo chí",
+    shortLabel: "Web / Tin tức",
+    accentHex: "#10B981",
+    sampleUrl: "https://vnexpress.net/ai-tao-sinh-thay-doi-nganh-thuong-mai-dien-tu-2026-4829102.html",
+    sampleFormat: "news",
+    sampleDescription: "Bài báo Web · Bản tin nhanh",
+  },
+];
+
 export const DEFAULT_SCANNED_PRODUCT: ProductInfo = {
   id: "prod-wide-pants-01",
   link: "https://shopee.vn/quan-ong-rong-nu-ong-suong-cap-cao-hack-dang-i.8829104.19283746",
+  sourcePlatform: "shopee",
+  sourceAuthor: "Shopee Mall",
+  recommendedFormat: "affiliate",
   name: "Quần Ống Rộng Nữ Ống Suông Cạp Cao",
   price: "30.000đ",
   originalPrice: "89.000đ",
@@ -105,7 +262,7 @@ export const INITIAL_AVATARS: AIAvatar[] = [
     name: "Minh Anh",
     age: 27,
     gender: "Nữ",
-    description: "Sang trọng, thanh lịch",
+    description: "BTV bản tin, thanh lịch",
     voice: "Giọng Nữ Miền Bắc",
     imageUrl: IMG_AVATAR_MINH_ANH,
   },
@@ -114,7 +271,7 @@ export const INITIAL_AVATARS: AIAvatar[] = [
     name: "Thảo Nguyên",
     age: 22,
     gender: "Nữ",
-    description: "Gần gũi, thật thà",
+    description: "Gần gũi, review thật",
     voice: "Giọng Nữ Miền Nam",
     artStyle: {
       bgFrom: "#3B1D5A",
@@ -130,7 +287,7 @@ export const INITIAL_AVATARS: AIAvatar[] = [
     name: "Quốc Bảo",
     age: 26,
     gender: "Nam",
-    description: "Nam tính, mạnh mẽ",
+    description: "Chốt sale, công nghệ",
     voice: "Giọng Nam Miền Bắc",
     imageUrl: IMG_AVATAR_QUOC_BAO,
   },
@@ -139,7 +296,7 @@ export const INITIAL_AVATARS: AIAvatar[] = [
     name: "Đức Huy",
     age: 30,
     gender: "Nam",
-    description: "Chuyên gia, đáng tin",
+    description: "Chuyên gia, tóm tắt",
     voice: "Giọng Nam Miền Nam",
     artStyle: {
       bgFrom: "#1E293B",
@@ -155,7 +312,7 @@ export const INITIAL_AVATARS: AIAvatar[] = [
     name: "Phương Chi",
     age: 20,
     gender: "Nữ",
-    description: "Gen Z, hài hước",
+    description: "Gen Z, bắt trend",
     voice: "Giọng Nữ Miền Nam",
     artStyle: {
       bgFrom: "#4C1D4B",
@@ -170,207 +327,286 @@ export const INITIAL_AVATARS: AIAvatar[] = [
 
 export const AD_TEMPLATE_HOOKS: AdTemplateHook[] = [
   {
-    id: "tpl-shock",
-    tag: "Hook Sốc",
-    title: "100% AI không lộ mặt",
+    id: "tpl-affiliate-shock",
+    format: "affiliate",
+    tag: "Affiliate Giỏ Hàng",
+    title: "Hook 3 giây giữ chân KOC",
     hookText:
-      "Video Affiliate này mình không hề quay, không hề thu âm, AI làm hết 100%!",
+      "Đừng mua [Tên sản phẩm] nếu bạn chưa xem hết 3 điểm thật trong 30 giây này!",
     scenes: [
       {
         label: "HOOK",
         timeRange: "0-3s",
         dialogue:
-          "Video Affiliate này mình không hề quay, không hề thu âm, AI làm hết 100%!",
-        visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ + phụ đề to nổi bật",
+          "Đừng mua [Tên sản phẩm] nếu bạn chưa xem hết 3 điểm thật trong 30 giây này!",
+        visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ + phụ đề vàng nổi bật",
       },
       {
         label: "VẤN ĐỀ",
         timeRange: "3-10s",
         dialogue:
-          "Trước đây cứ muốn làm review kiếm thêm là ngại đứng trước ống kính, ngồi edit 2 tiếng mà vẫn chẳng ai xem.",
-        visualNote: "Chuyển cảnh ảnh chi tiết sản phẩm kèm so sánh thực tế",
+          "Trước đây mua đồ online mình rất sợ hình một đằng hàng một nẻo, dùng vài hôm là xuống cấp nên lần này kiểm tra cực kỹ.",
+        visualNote: "Chuyển cảnh ảnh chi tiết chất liệu và hoàn thiện thực tế",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
+        label: "3 LỢI ÍCH + BẰNG CHỨNG",
         timeRange: "10-25s",
         dialogue:
-          "Từ ngày dùng [Tên sản phẩm] giá chỉ 30.000đ, cạp cao hack dáng, vải tuyết mưa mềm mát mà lại cực dễ phối đồ. Hơn 75,4k lượt bán và 4.8 sao đánh giá thực tế rồi đó!",
-        visualNote: "Lướt lần lượt 3 góc ảnh đẹp nhất của sản phẩm kèm thông số đã bán",
+          "Nhưng cầm [Tên sản phẩm] trên tay thì bất ngờ thật sự: thiết kế đẹp chuẩn form, chất liệu bền mát, dùng cực tiện hằng ngày. Đã bán hàng chục nghìn lượt với đánh giá gần tuyệt đối!",
+        visualNote: "Lướt lần lượt 3 góc ảnh đẹp nhất kèm số lượt bán và điểm sao",
       },
       {
-        label: "CTA",
+        label: "CTA GIỎ HÀNG",
         timeRange: "25-30s",
         dialogue:
-          "Deal hời chỉ còn số lượng ít, bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết size nha!",
-        visualNote: "Mũi tên chỉ vào giỏ hàng vàng nhấp nháy góc trái dưới",
+          "Deal ưu đãi đang còn số lượng ít, bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết mã nhé!",
+        visualNote: "Hiển thị giá sale nổi bật cạnh giỏ hàng góc trái",
       },
     ],
     caption:
-      "Không lộ mặt vẫn chốt đơn đều tay với Quần Ống Rộng Nữ Cạp Cao chỉ 30k!\n- Cạp cao hack dáng cực đỉnh\n- Vải tuyết mưa mềm rủ không nhăn\n- Dễ phối đồ đi làm đi chơi\nBấm giỏ hàng góc trái kẻo hết ưu đãi hôm nay!",
+      "Review nhanh [Tên sản phẩm] đang cháy hàng trên sàn!\n- Thiết kế chuẩn đẹp, hoàn thiện chắc chắn\n- Trải nghiệm thực tế đúng như mô tả\n- Giá ưu đãi cực hời hôm nay\nBấm giỏ hàng góc trái để đặt ngay!",
   },
   {
-    id: "tpl-question",
-    tag: "Hook Hỏi Ngược",
-    title: "Hỏi thẳng thu nhập 3 phút",
+    id: "tpl-news-flash",
+    format: "news",
+    tag: "Bản Tin Nhanh 60s",
+    title: "Điểm tin thời sự 5W1H",
     hookText:
-      "Bạn có biết 1 video Affiliate 30 giây này kiếm được bao nhiêu không? Mình làm nó trong 3 phút.",
+      "Tin nóng vừa cập nhật: [Tên sản phẩm] đang tạo ra thay đổi lớn khiến ai cũng phải chú ý!",
     scenes: [
       {
-        label: "HOOK",
-        timeRange: "0-3s",
+        label: "TIÊU ĐIỂM",
+        timeRange: "0-4s",
         dialogue:
-          "Bạn có biết 1 video Affiliate 30 giây này kiếm được bao nhiêu không? Mình làm nó trong 3 phút.",
-        visualNote: "Mở đầu bằng ảnh sản phẩm nổi bật + hiệu ứng chữ bật nhịp",
+          "Tin nóng vừa cập nhật: [Tên sản phẩm] đang trở thành tâm điểm chú ý với nhiều thay đổi đáng kể trong hôm nay.",
+        visualNote: "Thanh tiêu đề bản tin sắc nét cùng ảnh hiện trường / chủ đề chính",
       },
       {
-        label: "VẤN ĐỀ",
-        timeRange: "3-10s",
+        label: "DIỄN BIẾN 5W1H",
+        timeRange: "4-12s",
         dialogue:
-          "Nhiều bạn tưởng phải mua máy quay đắt tiền, học dựng video cả tháng mới gắn được giỏ hàng bán ra đơn.",
-        visualNote: "Hiển thị ảnh cận cảnh chi tiết đường may và chất liệu",
+          "Theo thông tin mới ghi nhận, sự việc bắt đầu thu hút làn sóng quan tâm mạnh mẽ nhờ các con số và chính sách cập nhật trực tiếp ảnh hưởng tới người dùng.",
+        visualNote: "Chuyển sang góc ảnh cận cảnh bối cảnh và dữ kiện chính",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
-        timeRange: "10-25s",
+        label: "TÁC ĐỘNG THỰC TẾ",
+        timeRange: "12-25s",
         dialogue:
-          "Bí quyết là chọn đúng sản phẩm quốc dân như em [Tên sản phẩm] này: giá mềm 30k, form cạp cao tôn eo, vải mát nhẹ không xù, đã bán hơn 75,4k chiếc với 4.8 sao.",
-        visualNote: "Trình diễn ảnh phối đồ thực tế ngoài trời + đánh giá 4.8 sao",
+          "Giới chuyên gia nhận định đây là bước ngoặt quan trọng: giúp tối ưu hiệu quả rõ rệt, mở ra cơ hội mới nhưng cũng đặt ra tiêu chuẩn cao hơn trong thời gian tới.",
+        visualNote: "Minh họa tác động đa chiều kèm phụ đề bản tin rõ ràng",
       },
       {
-        label: "CTA",
+        label: "KẾT LUẬN & THẢO LUẬN",
         timeRange: "25-30s",
         dialogue:
-          "Ai đang tìm quần đẹp giá sinh viên thì nhấp ngay giỏ hàng vàng góc trái để săn mã freeship ngay hôm nay nhé!",
-        visualNote: "Hiển thị giá sale nổi bật cạnh nút giỏ hàng góc trái",
+          "Bạn đánh giá thế nào về diễn biến này? Để lại ý kiến ở phần bình luận và bấm theo dõi kênh để cập nhật tin nhanh mỗi ngày!",
+        visualNote: "Tổng kết điểm tin và kêu gọi bình luận theo dõi kênh",
       },
     ],
     caption:
-      "3 phút ra ngay 1 video gắn giỏ hàng cực cuốn! Em Quần Ống Rộng Cạp Cao đang sale sập sàn chỉ 30.000đ.\n- Hack chân dài, giấu bụng tốt\n- Vải rủ nhẹ, giặt không xù\n- Hơn 75,4k lượt mua 4.8 sao\nChốt nhanh trong giỏ hàng góc trái!",
+      "Điểm tin nhanh: [Tên sản phẩm]\n- Diễn biến mới nhất theo chuẩn 5W1H\n- Tác động trực tiếp đến người dùng\n- Bạn nghĩ sao về thông tin này? Bình luận ngay bên dưới!",
   },
   {
-    id: "tpl-pain",
-    tag: "Hook Nỗi Đau",
-    title: "Cảnh báo đỡ tốn học phí",
+    id: "tpl-summary-yt",
+    format: "summary",
+    tag: "Tóm Tắt 3 Ý Cốt Lõi",
+    title: "Cô đọng YouTube / Blog",
     hookText:
-      "Đừng mua khóa học Affiliate 5 triệu nếu bạn chưa xem video này, phí tiền!",
+      "Mình đã xem hết nội dung về [Tên sản phẩm] và rút gọn đúng 3 ý đắt giá nhất cho bạn trong 30 giây!",
     scenes: [
       {
-        label: "HOOK",
-        timeRange: "0-3s",
+        label: "LUẬN ĐIỂM CHÍNH",
+        timeRange: "0-4s",
         dialogue:
-          "Đừng mua khóa học Affiliate 5 triệu nếu bạn chưa xem video này, phí tiền!",
-        visualNote: "Góc ảnh mạnh mẽ, chữ trắng nền tím nổi bật giữa khung hình",
+          "Tiết kiệm ngay 20 phút đọc và xem: đây là 3 ý đắt giá nhất từ chủ đề [Tên sản phẩm] bạn cần nắm ngay hôm nay.",
+        visualNote: "Ảnh chủ đề sắc nét kèm chỉ mục điểm tóm tắt",
       },
       {
-        label: "VẤN ĐỀ",
-        timeRange: "3-10s",
+        label: "Ý CỐT LÕI 1",
+        timeRange: "4-11s",
         dialogue:
-          "Người mới hay bị rối ở bước viết kịch bản, ngại nói trước camera nên mua khóa học xong vẫn bỏ xó không ra nổi 1 clip.",
-        visualNote: "Chuyển sang ảnh cận chất vải và bảng màu đa dạng",
+          "Điểm đầu tiên cần nhớ là tư duy tập trung vào giá trị cốt lõi thay vì chạy theo số lượng dàn trải không hiệu quả.",
+        visualNote: "Chuyển cảnh ảnh minh họa ý 1 rõ ràng",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
-        timeRange: "10-25s",
+        label: "Ý CỐT LÕI 2 & 3",
+        timeRange: "11-24s",
         dialogue:
-          "Chỉ cần chọn sản phẩm dễ chốt như [Tên sản phẩm]: cạp cao tôn dáng, vải tuyết mưa mềm mịn, giá chỉ 30.000đ với hơn 75,4k đơn đã giao và 4.8 sao đánh giá tốt.",
-        visualNote: "Lướt nhanh 3 lợi ích sản phẩm kèm ảnh mặc lên dáng",
+          "Thứ hai, hãy chuẩn hóa quy trình thành từng bước nhỏ để đo lường được ngay. Và thứ ba — điểm quan trọng nhất — là duy trì sự đều đặn mỗi ngày để tạo sức bật dài hạn.",
+        visualNote: "Lần lượt minh họa ý 2 và ý 3 với nhịp chuyển cảnh mượt",
       },
       {
-        label: "CTA",
-        timeRange: "25-30s",
+        label: "ỨNG DỤNG & LƯU LẠI",
+        timeRange: "24-30s",
         dialogue:
-          "Bấm vào giỏ hàng góc trái kiểm tra xem còn màu đen và kem không nha, mã giảm giá hết nhanh lắm đó!",
-        visualNote: "Nhấn mạnh giỏ hàng màu vàng góc trái",
+          "Lưu ngay video này để xem lại khi cần, và bình luận chủ đề tiếp theo bạn muốn mình tóm tắt nhanh nhé!",
+        visualNote: "Màn hình tổng kết kêu gọi lưu video và theo dõi",
       },
     ],
     caption:
-      "Xem xong video này tiết kiệm ngay khối thời gian! Quần Ống Rộng Nữ Cạp Cao giá chỉ 30k:\n- Form đứng che khuyết điểm\n- Chất vải thoáng mát mặc quanh năm\n- Hơn 12,3k đánh giá 4.8 sao\nNhấn giỏ hàng góc trái xem ngay!",
+      "Tóm tắt siêu gọn trong 30 giây: [Tên sản phẩm]\n1. Nắm đúng tư duy cốt lõi\n2. Chuẩn hóa từng bước thực hành\n3. Duy trì đều đặn để tạo kết quả\nLưu lại để áp dụng ngay hôm nay!",
   },
   {
-    id: "tpl-result",
-    tag: "Hook Kết Quả",
-    title: "0 đồng quay dựng ra 47 đơn",
+    id: "tpl-sales-pas",
+    format: "sales",
+    tag: "Bán Hàng PAS / AIDA",
+    title: "Chốt đơn chuyển đổi cao",
     hookText:
-      "Đây là video mình làm bằng VidSale, 0 đồng quay dựng, nhưng ra 47 đơn Shopee.",
+      "Nếu bạn vẫn đang mất thời gian vì vấn đề cũ, [Tên sản phẩm] chính là giải pháp giúp xử lý gọn trong 1 phút!",
     scenes: [
       {
-        label: "HOOK",
-        timeRange: "0-3s",
+        label: "NỖI ĐAU KHÁCH HÀNG",
+        timeRange: "0-4s",
         dialogue:
-          "Đây là video mình làm bằng VidSale, 0 đồng quay dựng, nhưng ra 47 đơn Shopee.",
-        visualNote: "Ảnh sản phẩm toàn thân kèm hiệu ứng chữ kết quả ấn tượng",
+          "Có phải bạn từng tốn rất nhiều tiền mua đủ loại giải pháp nhưng vẫn không giải quyết triệt để được vấn đề hằng ngày?",
+        visualNote: "Mở đầu mạnh mẽ, khung ảnh sản phẩm sắc nét nổi bật",
       },
       {
-        label: "VẤN ĐỀ",
-        timeRange: "3-10s",
+        label: "GIẢI PHÁP KHÁC BIỆT",
+        timeRange: "4-12s",
         dialogue:
-          "Mỗi ngày đi làm về đã mệt, lấy đâu ra thời gian set đèn quay phim hay thu âm đi thu âm lại từng câu.",
-        visualNote: "Ảnh cận cảnh đường xếp ly cạp cao tinh tế",
+          "Đó là lý do [Tên sản phẩm] được thiết kế tối ưu từ chi tiết nhỏ nhất: giải quyết thẳng gốc rễ vấn đề, thao tác đơn giản ai cũng dùng hiệu quả ngay lần đầu.",
+        visualNote: "Cận cảnh công năng và chi tiết hoàn thiện cao cấp",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
-        timeRange: "10-25s",
+        label: "ƯU ĐÃI & CAM KẾT",
+        timeRange: "12-24s",
         dialogue:
-          "Mình dán link [Tên sản phẩm] vào là có ngay clip review cực mượt: giá 30k siêu hời, cạp cao kéo dài chân, vải mát không nhăn, đã có 75,4k người mua khen 4.8 sao.",
-        visualNote: "Hiển thị liên hoàn ảnh street style và bảng màu",
+          "Không chỉ bền đẹp vượt trội, sản phẩm còn đi kèm chính sách đổi trả minh bạch và mức giá ưu đãi cực tốt dành riêng cho khách đặt trong hôm nay.",
+        visualNote: "Hiển thị bằng chứng khách hàng hài lòng & giá ưu đãi",
       },
       {
-        label: "CTA",
-        timeRange: "25-30s",
+        label: "CHỐT ĐƠN NGAY",
+        timeRange: "24-30s",
         dialogue:
-          "Mình ghim đúng link shop chính hãng ngay giỏ hàng vàng góc trái, bạn bấm vào tham khảo trước khi hết sale nhé!",
-        visualNote: "Khung giá 30.000đ nổi bật cạnh giỏ hàng góc trái",
+          "Số lượng ưu đãi hôm nay có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ suất giá tốt nhất nhé!",
+        visualNote: "Giá ưu đãi nổi bật + kêu gọi hành động rõ ràng",
       },
     ],
     caption:
-      "0 đồng quay dựng vẫn có video review siêu nét! Quần Ống Rộng Cạp Cao đang giảm từ 89k xuống chỉ 30k.\n- Tôn eo, hack chân dài\n- Vải tuyết mưa mềm rủ\n- 75,4k lượt bán, 4.8 sao\nLink shop uy tín ngay giỏ hàng góc trái!",
+      "Giải pháp tối ưu cho bạn: [Tên sản phẩm]\n- Xử lý nhanh gọn vấn đề hằng ngày\n- Chất lượng bền bỉ, bảo hành rõ ràng\n- Ưu đãi đặc biệt trong hôm nay\nInbox hoặc bấm đặt hàng ngay bên dưới!",
   },
   {
-    id: "tpl-secret",
-    tag: "Hook Bí Mật",
-    title: "3 phút có video gắn giỏ hàng",
+    id: "tpl-review-honest",
+    format: "review",
+    tag: "Review Thực Tế",
+    title: "Đánh giá có tâm, tăng tin cậy",
     hookText:
-      "Người ta giấu bạn cách này: Dán link Shopee vào VidSale, 3 phút sau có video gắn giỏ hàng.",
+      "Trải nghiệm thật [Tên sản phẩm] sau 7 ngày dùng: điều gì khen và điều gì cần lưu ý?",
     scenes: [
       {
-        label: "HOOK",
-        timeRange: "0-3s",
+        label: "MỞ HỘP & ẤN TƯỢNG",
+        timeRange: "0-4s",
         dialogue:
-          "Người ta giấu bạn cách này: Dán link Shopee vào VidSale, 3 phút sau có video gắn giỏ hàng.",
-        visualNote: "Hiệu ứng chuyển cảnh nhanh như TikTok xu hướng",
+          "Mình vừa tự tay trải nghiệm [Tên sản phẩm] suốt 7 ngày qua — và đây là đánh giá thật lòng không tâng bốc!",
+        visualNote: "Cầm sản phẩm thực tế, chuyển động zoom mượt mà",
       },
       {
-        label: "VẤN ĐỀ",
-        timeRange: "3-10s",
+        label: "TEST THỰC TẾ",
+        timeRange: "4-12s",
         dialogue:
-          "Nhiều người làm Affiliate đăng cả chục clip vẫn lẹt đẹt vài trăm view vì mở đầu quá dài dòng, không giữ chân được người xem.",
-        visualNote: "Cận cảnh form quần khi di chuyển ngoài trời",
+          "Điểm cộng đầu tiên ngay khi mở hộp là độ hoàn thiện rất chỉn chu, cảm giác cầm nắm chắc chắn và vận hành mượt hơn mong đợi trong tầm giá.",
+        visualNote: "Cận cảnh góc chi tiết kiểm chứng chất liệu",
       },
       {
-        label: "GIẢI PHÁP + 3 LỢI ÍCH",
-        timeRange: "10-25s",
+        label: "ƯU ĐIỂM & AI NÊN MUA",
+        timeRange: "12-24s",
         dialogue:
-          "Thử ngay công thức 4 cảnh với [Tên sản phẩm]: cạp cao ôm eo, chất vải rủ mịn không xù, giá chỉ 30.000đ mà lượng bán đã chạm mốc 75,4k cùng 4.8 sao uy tín.",
-        visualNote: "Zoom cận 3 điểm nổi bật: cạp cao, chất vải, dáng suông",
+          "Dùng thực tế thấy cực hợp cho những bạn cần sự gọn gàng, hiệu quả và tiết kiệm. Lưu ý nhỏ là nhớ chọn đúng phân loại phù hợp nhu cầu để dùng sướng nhất nhé.",
+        visualNote: "Trình diễn trải nghiệm thực tế kèm điểm đánh giá cao",
       },
       {
-        label: "CTA",
-        timeRange: "25-30s",
+        label: "KẾT LUẬN",
+        timeRange: "24-30s",
         dialogue:
-          "Đừng lướt qua uổng lắm, nhấn ngay giỏ hàng vàng góc trái màn hình để giữ suất giá 30k hôm nay nhé!",
-        visualNote: "CTA nổi bật với giỏ hàng vàng nhấp nháy",
+          "Chấm tổng thể 9 trên 10 điểm trong tầm giá này! Mình để sẵn thông tin tham khảo bên dưới cho bạn nào đang tìm nhé.",
+        visualNote: "Tổng kết mức giá và lời khuyên mua sắm chân thành",
       },
     ],
     caption:
-      "Bí kíp làm video Affiliate siêu nhanh chỉ 3 phút! Quần Ống Rộng Nữ Cạp Cao 30.000đ:\n- Chuẩn form Hàn Quốc\n- Mặc mát cả ngày không nhăn\n- 75,4k lượt bán, 4.8 sao\nBấm giỏ hàng góc trái đặt ngay hôm nay!",
+      "Review thật lòng sau 7 ngày dùng [Tên sản phẩm]\n- Hoàn thiện tốt, dùng mượt trong tầm giá\n- Phù hợp nhu cầu sử dụng hằng ngày\n- Tổng điểm: 9/10 đáng trải nghiệm!\nXem chi tiết ngay bên dưới nhé.",
   },
 ];
 
 export const IDEA_PRODUCTS: IdeaProduct[] = [
   {
+    id: "idea-news-1",
+    name: "AI Tạo Sinh Bùng Nổ Trong Thương Mại Điện Tử Việt Nam 2026",
+    category: "Tin Tức",
+    format: "news",
+    sourcePlatform: "web",
+    price: "Điểm tin 45s",
+    originalPrice: "",
+    commissionRate: "Viral cao",
+    commissionAmount: "Kênh Tin Tức",
+    soldCount: "128k lượt đọc",
+    rating: "4.9",
+    reviewCount: "2,4k bình luận",
+    description:
+      "Hàng loạt doanh nghiệp và nhà bán hàng tại Việt Nam đang ứng dụng video AI tự động để nhân gấp 5 tốc độ sản xuất nội dung bán hàng và bản tin ngắn.",
+    benefits: [
+      "Tốc độ sản xuất video ngắn tăng gấp 5 lần với chi phí giảm hơn 70%",
+      "Hơn 65% nhà bán hàng trực tuyến ưu tiên video ngắn đa nền tảng",
+      "Xu hướng kết hợp tin tức nhanh 60 giây thu hút lượng người xem tự nhiên cực lớn",
+    ],
+    artVariant: "news",
+    accentHex: "#38BDF8",
+    link: "https://vnexpress.net/ai-tao-sinh-thuong-mai-dien-tu-viet-nam-2026",
+  },
+  {
+    id: "idea-summary-1",
+    name: "Tóm Tắt 3 Nguyên Tắc Giữ Chân Người Xem 3 Giây Đầu Trên TikTok & YouTube",
+    category: "Tóm Tắt",
+    format: "summary",
+    sourcePlatform: "youtube",
+    price: "Tóm tắt 45s",
+    originalPrice: "",
+    commissionRate: "Giữ chân cao",
+    commissionAmount: "Kênh Kiến Thức",
+    soldCount: "89k lượt xem",
+    rating: "4.9",
+    reviewCount: "1,8k lưu",
+    description:
+      "Tổng hợp công thức biên tập video ngắn từ các kênh triệu view: mở đầu bằng câu hỏi ngược, cắt cảnh mỗi 3–5 giây và kết thúc bằng lời kêu gọi tự nhiên.",
+    benefits: [
+      "Mở đầu 3 giây bằng câu hỏi ngược hoặc con số gây tò mò trực diện",
+      "Mỗi cảnh truyền tải duy nhất 1 ý rõ ràng kèm phụ đề chạy từng dòng",
+      "Kết thúc gọn gàng kêu gọi bình luận hoặc lưu video để tăng đề xuất",
+    ],
+    artVariant: "summary",
+    accentHex: "#10B981",
+    link: "https://www.youtube.com/watch?v=shorts-retention-guide",
+  },
+  {
+    id: "idea-sales-1",
+    name: "Combo Chăm Sóc Da Sáng Mịn 3 Bước Chuẩn Spa Tại Nhà",
+    category: "Bán Hàng",
+    format: "sales",
+    sourcePlatform: "facebook",
+    price: "299.000đ",
+    originalPrice: "540.000đ",
+    commissionRate: "22%",
+    commissionAmount: "65.780đ/đơn",
+    soldCount: "34,2k",
+    rating: "4.9",
+    reviewCount: "7,1k",
+    description:
+      "Bộ 3 bước làm sạch - cấp ẩm - dưỡng sáng giúp tiết kiệm chi phí spa, phù hợp da dầu mụn và da xỉn màu do thức khuya.",
+    benefits: [
+      "Tối giản quy trình chăm da còn 3 phút sáng tối mà vẫn đủ ẩm sáng mịn",
+      "Công thức dịu nhẹ không cồn khô, dùng êm cho cả làn da nhạy cảm",
+      "Combo ưu đãi giảm 45% kèm quà tặng túi mỹ phẩm số lượng có hạn",
+    ],
+    artVariant: "beauty",
+    accentHex: "#7C3AED",
+    link: "https://www.facebook.com/reel/combo-cham-soc-da-3-buoc",
+  },
+  {
     id: "idea-1",
     name: "Quần Ống Rộng Nữ Ống Suông Cạp Cao",
     category: "Thời Trang",
+    format: "affiliate",
+    sourcePlatform: "shopee",
     price: "30.000đ",
     originalPrice: "89.000đ",
     commissionRate: "15%",
@@ -394,6 +630,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-2",
     name: "Nồi Chiên Không Dầu Mini 4.5L Kính Trong Suốt",
     category: "Gia Dụng",
+    format: "review",
+    sourcePlatform: "shopee",
     price: "499.000đ",
     originalPrice: "890.000đ",
     commissionRate: "12%",
@@ -416,6 +654,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-3",
     name: "Son Kem Lì Mịn Môi Không Khô Bảng Màu MLBB",
     category: "Làm Đẹp",
+    format: "affiliate",
+    sourcePlatform: "tiktok",
     price: "89.000đ",
     originalPrice: "165.000đ",
     commissionRate: "18%",
@@ -438,6 +678,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-4",
     name: "Tai Nghe Bluetooth Chống Ồn Pin 30 Giờ Màn Hình LED",
     category: "Điện Tử",
+    format: "review",
+    sourcePlatform: "shopee",
     price: "159.000đ",
     originalPrice: "320.000đ",
     commissionRate: "14%",
@@ -460,6 +702,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-5",
     name: "Máy Hâm Sữa Tiệt Trùng 6 Trong 1 Cho Bé Sơ Sinh",
     category: "Mẹ & Bé",
+    format: "affiliate",
+    sourcePlatform: "shopee",
     price: "285.000đ",
     originalPrice: "480.000đ",
     commissionRate: "13%",
@@ -482,6 +726,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-6",
     name: "Áo Khoác Chống Nắng UV Toàn Thân Vải Mát Lạnh",
     category: "Thời Trang",
+    format: "affiliate",
+    sourcePlatform: "shopee",
     price: "119.000đ",
     originalPrice: "229.000đ",
     commissionRate: "16%",
@@ -505,6 +751,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-7",
     name: "Cây Lau Nhà Tự Vắt Thông Minh Xoay 360 Độ",
     category: "Gia Dụng",
+    format: "sales",
+    sourcePlatform: "tiktok",
     price: "125.000đ",
     originalPrice: "249.000đ",
     commissionRate: "15%",
@@ -527,6 +775,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-8",
     name: "Serum Vitamin C Dưỡng Sáng Mờ Thâm Lành Tính 30ml",
     category: "Làm Đẹp",
+    format: "review",
+    sourcePlatform: "shopee",
     price: "169.000đ",
     originalPrice: "295.000đ",
     commissionRate: "20%",
@@ -549,6 +799,8 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     id: "idea-9",
     name: "Sạc Dự Phòng 20.000mAh Sạc Nhanh 22.5W Kèm 4 Dây",
     category: "Điện Tử",
+    format: "affiliate",
+    sourcePlatform: "shopee",
     price: "219.000đ",
     originalPrice: "399.000đ",
     commissionRate: "14%",
@@ -567,28 +819,6 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     accentHex: "#6366F1",
     link: "https://shopee.vn/sac-du-phong-20000mah-kem-day",
   },
-  {
-    id: "idea-10",
-    name: "Gối Chống Trào Ngược Cao Su Non Thoáng Khí Cho Bé",
-    category: "Mẹ & Bé",
-    price: "245.000đ",
-    originalPrice: "420.000đ",
-    commissionRate: "15%",
-    commissionAmount: "36.750đ/đơn",
-    soldCount: "23,5k",
-    rating: "4.9",
-    reviewCount: "5,2k",
-    description:
-      "Gối nghiêng 15 độ chuẩn khoa học hỗ trợ bé nằm bú và ngủ ngon hơn, vỏ cotton lưới 3D thoáng mồ hôi lưng.",
-    benefits: [
-      "Độ dốc 15 độ nâng đỡ phần thân trên êm ái sau khi bé bú",
-      "Vỏ gối tháo rời giặt máy tiện lợi, chất liệu mềm dịu da bé",
-      "Tặng kèm đai giữ an toàn, mẹ bỉm review cực dễ chạm tâm lý",
-    ],
-    artVariant: "baby",
-    accentHex: "#FBBF24",
-    link: "https://shopee.vn/goi-chong-trao-nguoc-cho-be",
-  },
 ];
 
 export const INITIAL_DASHBOARD_METRICS: DashboardDayMetric[] = [
@@ -601,7 +831,12 @@ export const INITIAL_DASHBOARD_METRICS: DashboardDayMetric[] = [
   { day: "CN", dateLabel: "15/12", videos: 4, views: 54100, orders: 73, commission: 1320000 },
 ];
 
-export function buildDefaultScenes(product: ProductInfo, voice: SavedVideo["voice"], duration: 30 | 45 | 60 = 30): ScriptScene[] {
+export function buildDefaultScenes(
+  product: ProductInfo,
+  voice: SavedVideo["voice"],
+  duration: 30 | 45 | 60 = 30,
+  style: VideoStyleType = product.recommendedFormat || "affiliate"
+): ScriptScene[] {
   const ranges =
     duration === 45
       ? ["0-4s", "4-14s", "14-37s", "37-45s"]
@@ -613,12 +848,184 @@ export function buildDefaultScenes(product: ProductInfo, voice: SavedVideo["voic
   const pickImg = (idx: number) =>
     selectedImgs[idx % Math.max(selectedImgs.length, 1)]?.id || product.images[0]?.id || "img-1";
 
+  const format = normalizeVideoFormat(style);
+  const b1 = product.benefits[0]?.trim() || "Điểm nổi bật thứ nhất rất đáng chú ý";
+  const b2 = product.benefits[1]?.trim() || "Chi tiết quan trọng tiếp theo tạo sự khác biệt";
+  const b3 = product.benefits[2]?.trim() || "Lợi ích cốt lõi mang lại giá trị rõ rệt";
+
+  if (format === "news") {
+    return [
+      {
+        id: "scene-1",
+        label: "TIÊU ĐIỂM NÓNG",
+        timeRange: ranges[0],
+        dialogue: `Tin đáng chú ý hôm nay: ${product.name} đang thu hút sự quan tâm lớn của cộng đồng!`,
+        visualNote: "Khung hình tin tức sắc nét kèm thanh tiêu đề thời sự nổi bật",
+        imageId: pickImg(0),
+        voice,
+      },
+      {
+        id: "scene-2",
+        label: "DIỄN BIẾN 5W1H",
+        timeRange: ranges[1],
+        dialogue:
+          product.description?.trim() ||
+          `Theo thông tin mới cập nhật, ${product.name} ghi nhận nhiều diễn biến đáng chú ý ảnh hưởng trực tiếp tới người dùng.`,
+        visualNote: "Ảnh bối cảnh sự việc, chuyển động mượt tăng nhịp bản tin",
+        imageId: pickImg(1),
+        voice,
+      },
+      {
+        id: "scene-3",
+        label: "TÁC ĐỘNG & BỐI CẢNH",
+        timeRange: ranges[2],
+        dialogue: `Cụ thể có 3 điểm chính cần nắm: thứ nhất, ${b1}; thứ hai, ${b2}; và quan trọng nhất, ${b3}.`,
+        visualNote: "Lần lượt minh họa 3 dữ kiện chính kèm phụ đề bản tin sắc gọn",
+        imageId: pickImg(2),
+        voice,
+      },
+      {
+        id: "scene-4",
+        label: "GÓC NHÌN & BÌNH LUẬN",
+        timeRange: ranges[3],
+        dialogue: `Bạn nhìn nhận thế nào về thông tin này? Hãy để lại bình luận phía dưới và theo dõi kênh để cập nhật điểm tin nhanh mỗi ngày!`,
+        visualNote: "Tổng kết bản tin và kêu gọi bình luận tương tác",
+        imageId: pickImg(3),
+        voice,
+      },
+    ];
+  }
+
+  if (format === "summary") {
+    return [
+      {
+        id: "scene-1",
+        label: "LUẬN ĐIỂM CHÍNH",
+        timeRange: ranges[0],
+        dialogue: `Tóm tắt trọn vẹn "${product.name}" chỉ trong ${duration} giây với 3 ý đắt giá nhất!`,
+        visualNote: "Ảnh chủ đề sắc nét kèm chỉ mục tóm tắt 3 điểm",
+        imageId: pickImg(0),
+        voice,
+      },
+      {
+        id: "scene-2",
+        label: "Ý CỐT LÕI 1",
+        timeRange: ranges[1],
+        dialogue: `Điểm đầu tiên bạn cần nắm rõ: ${b1}. Đây là nền tảng giúp hiểu nhanh toàn bộ vấn đề mà không mất hàng chục phút.`,
+        visualNote: "Chuyển cảnh góc hình minh họa ý cốt lõi số 1",
+        imageId: pickImg(1),
+        voice,
+      },
+      {
+        id: "scene-3",
+        label: "Ý CỐT LÕI 2 & 3",
+        timeRange: ranges[2],
+        dialogue: `Tiếp theo, ý thứ hai là ${b2}. Và bài học giá trị nhất ở ý thứ ba: ${b3}.`,
+        visualNote: "Minh họa rõ ràng ý số 2 và số 3 theo đúng nhịp giọng đọc",
+        imageId: pickImg(2),
+        voice,
+      },
+      {
+        id: "scene-4",
+        label: "ỨNG DỤNG & LƯU LẠI",
+        timeRange: ranges[3],
+        dialogue: `Lưu ngay video này để xem lại khi cần, và bình luận link hoặc chủ đề bạn muốn mình tóm tắt tiếp theo nhé!`,
+        visualNote: "Kết thúc gọn gàng kêu gọi lưu và theo dõi kênh",
+        imageId: pickImg(3),
+        voice,
+      },
+    ];
+  }
+
+  if (format === "sales") {
+    return [
+      {
+        id: "scene-1",
+        label: "NỖI ĐAU KHÁCH HÀNG",
+        timeRange: ranges[0],
+        dialogue: `Bạn đang mất thời gian tìm giải pháp chất lượng nhưng giá vẫn phải hợp lý? Xem ngay ${product.name}!`,
+        visualNote: "Mở đầu đánh thẳng vào vấn đề, ảnh sản phẩm nổi bật giữa khung hình",
+        imageId: pickImg(0),
+        voice,
+      },
+      {
+        id: "scene-2",
+        label: "GIẢI PHÁP KHÁC BIỆT",
+        timeRange: ranges[1],
+        dialogue: `Khác với các lựa chọn đại trà dễ hỏng, ${product.name} nổi bật ngay nhờ ${b1}.`,
+        visualNote: "Cận cảnh điểm khác biệt vượt trội của sản phẩm",
+        imageId: pickImg(1),
+        voice,
+      },
+      {
+        id: "scene-3",
+        label: "ƯU ĐÃI & CAM KẾT",
+        timeRange: ranges[2],
+        dialogue: `Không chỉ vậy, ${b2}; đồng thời ${b3}. Hơn ${product.soldCount} khách hàng đã tin dùng và đánh giá ${product.rating} sao!`,
+        visualNote: "Trình diễn lợi ích kèm bằng chứng tin cậy từ khách hàng",
+        imageId: pickImg(2),
+        voice,
+      },
+      {
+        id: "scene-4",
+        label: "CHỐT ĐƠN NGAY",
+        timeRange: ranges[3],
+        dialogue: `Ưu đãi hôm nay chỉ ${product.price || "giá cực tốt"}, số lượng có hạn. Bấm đặt hàng hoặc nhắn tin ngay để giữ suất ưu đãi nhé!`,
+        visualNote: "Hiển thị giá ưu đãi nổi bật thúc đẩy chốt đơn ngay",
+        imageId: pickImg(3),
+        voice,
+      },
+    ];
+  }
+
+  if (format === "review") {
+    return [
+      {
+        id: "scene-1",
+        label: "MỞ HỘP & ẤN TƯỢNG",
+        timeRange: ranges[0],
+        dialogue: `Review thật lòng ${product.name} sau khi trải nghiệm trực tiếp: liệu có xứng đáng với tầm giá ${product.price || "hiện tại"}?`,
+        visualNote: "Mở hộp cận cảnh, chuyển động mượt tạo cảm giác chân thật",
+        imageId: pickImg(0),
+        voice,
+      },
+      {
+        id: "scene-2",
+        label: "TEST THỰC TẾ",
+        timeRange: ranges[1],
+        dialogue: `Cảm nhận đầu tiên khi cầm trên tay là độ hoàn thiện rất ổn áp: ${b1}.`,
+        visualNote: "Cận cảnh chất liệu, chi tiết sử dụng thực tế",
+        imageId: pickImg(1),
+        voice,
+      },
+      {
+        id: "scene-3",
+        label: "ƯU ĐIỂM & AI NÊN MUA",
+        timeRange: ranges[2],
+        dialogue: `Dùng thực tế ghi nhận thêm 2 điểm sáng: ${b2}; đặc biệt ${b3}. Rất hợp cho bạn nào thích sự bền đẹp và thực dụng.`,
+        visualNote: "Soi rõ ưu điểm và đối tượng sử dụng phù hợp nhất",
+        imageId: pickImg(2),
+        voice,
+      },
+      {
+        id: "scene-4",
+        label: "KẾT LUẬN MUA",
+        timeRange: ranges[3],
+        dialogue: `Tổng kết cực xứng đáng trải nghiệm với mức giá ${product.price || "hời"}, hơn ${product.soldCount} lượt mua đạt ${product.rating} sao. Xem ngay thông tin mình ghim bên dưới nhé!`,
+        visualNote: "Hiển thị giá bán và kết luận khách quan đáng tin cậy",
+        imageId: pickImg(3),
+        voice,
+      },
+    ];
+  }
+
+  // Default: Affiliate
   return [
     {
       id: "scene-1",
       label: "HOOK",
       timeRange: ranges[0],
-      dialogue: `Đừng mua ${product.name.toLowerCase()} nếu bạn chưa xem hết 30 giây này!`,
+      dialogue: `Đừng mua ${product.name.toLowerCase()} nếu bạn chưa xem hết ${duration} giây này!`,
       visualNote: "Mở đầu bằng góc toàn thân sắc nét, phụ đề vàng nổi bật",
       imageId: pickImg(0),
       voice,
@@ -628,26 +1035,26 @@ export function buildDefaultScenes(product: ProductInfo, voice: SavedVideo["voic
       label: "VẤN ĐỀ",
       timeRange: ranges[1],
       dialogue:
-        "Trước giờ mua đồ online giá rẻ mình hay sợ nhận về vải mỏng, form xấu, mặc lên bị lộ khuyết điểm lắm luôn.",
-      visualNote: "Cận cảnh đường may và chất vải để tăng độ tin cậy",
+        "Trước giờ mua đồ online giá tốt mình hay sợ nhận về không đúng mô tả, dùng vài bữa là chán nên lần này phải soi cực kỹ.",
+      visualNote: "Cận cảnh đường may và chất liệu để tăng độ tin cậy",
       imageId: pickImg(1),
       voice,
     },
     {
       id: "scene-3",
-      label: "GIẢI PHÁP + 3 LỢI ÍCH",
+      label: "3 LỢI ÍCH + BẰNG CHỨNG",
       timeRange: ranges[2],
-      dialogue: `Nhưng thử em ${product.name} này bất ngờ thật sự: ${product.benefits[0]}; ${product.benefits[1]}; đặc biệt ${product.benefits[2]}. Đã bán hơn ${product.soldCount} lượt và đạt ${product.rating} sao đánh giá rồi nha!`,
+      dialogue: `Nhưng thử em ${product.name} này bất ngờ thật sự: ${b1}; ${b2}; đặc biệt ${b3}. Đã bán hơn ${product.soldCount} lượt và đạt ${product.rating} sao đánh giá rồi nha!`,
       visualNote: "Hiển thị lần lượt 3 lợi ích + số liệu đã bán & đánh giá",
       imageId: pickImg(2),
       voice,
     },
     {
       id: "scene-4",
-      label: "CTA",
+      label: "CTA GIỎ HÀNG",
       timeRange: ranges[3],
-      dialogue: `Giá đang sale chỉ ${product.price}, số lượng ưu đãi có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt kẻo hết size đẹp nhé!`,
-      visualNote: "Chốt đơn cùng giỏ hàng vàng nhấp nháy góc trái dưới",
+      dialogue: `Giá đang sale chỉ ${product.price}, số lượng ưu đãi có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt kẻo hết ưu đãi nhé!`,
+      visualNote: "Chốt đơn cùng giỏ hàng vàng nổi bật góc trái",
       imageId: pickImg(3),
       voice,
     },
@@ -663,13 +1070,15 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
     thumbnailVariant: "fashion",
     createdAt: "15/12/2026 · 09:42",
     status: "Đã Đăng",
-    style: "review",
+    style: "affiliate",
     duration: 30,
     aspectRatio: "9:16",
     tone: "Chân Thật - Gần Gũi",
+    bgmMood: "upbeat",
+    captionStyle: "highlight",
     avatarName: "Linh Anh",
     voice: "Giọng Nữ Miền Bắc",
-    scenes: buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, "Giọng Nữ Miền Bắc", 30),
+    scenes: buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, "Giọng Nữ Miền Bắc", 30, "affiliate"),
     caption:
       "Quần Ống Rộng Nữ Cạp Cao giá chỉ 30.000đ đang làm mưa làm gió Shopee!\n- Cạp cao hack chân dài, che bụng dưới\n- Vải tuyết mưa mềm rủ không nhăn\n- Hơn 75,4k lượt bán, 4.8 sao\nBấm ngay giỏ hàng góc trái trước khi hết size nhé!",
     hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
@@ -682,10 +1091,12 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
     thumbnailVariant: "beauty",
     createdAt: "14/12/2026 · 20:15",
     status: "Đã Tải Xuống",
-    style: "unbox",
+    style: "review",
     duration: 30,
     aspectRatio: "9:16",
     tone: "Hài Hước",
+    bgmMood: "chill",
+    captionStyle: "highlight",
     avatarName: "Phương Chi",
     voice: "Giọng Nữ Miền Nam",
     scenes: buildDefaultScenes(
@@ -705,10 +1116,11 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
         ],
       },
       "Giọng Nữ Miền Nam",
-      30
+      30,
+      "review"
     ),
     caption:
-      "Mở hộp thỏi son kem lì 89k bán hơn 92,1k cây!\n- Chất nhung mịn không khô môi\n- Màu MLBB cực tôn da\n- Đánh giá 4.9 sao\nChốt nhanh ở giỏ hàng góc trái nha!",
+      "Review thật thỏi son kem lì 89k bán hơn 92,1k cây!\n- Chất nhung mịn không khô môi\n- Màu MLBB cực tôn da\n- Đánh giá 4.9 sao\nChốt nhanh ở giỏ hàng góc trái nha!",
     hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
     productSnapshot: DEFAULT_SCANNED_PRODUCT,
   },

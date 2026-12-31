@@ -30,16 +30,21 @@ const audioAi = new GoogleGenAI({
   },
 });
 
+type ServerVideoStyle = "affiliate" | "review" | "sales" | "news" | "summary" | "unbox";
+type ServerSourcePlatform = "shopee" | "tiktok" | "youtube" | "facebook" | "web" | "manual";
+
 interface GenerateScriptBody {
   productName: string;
-  price: string;
+  price?: string;
   originalPrice?: string;
-  soldCount: string;
-  rating: string;
+  soldCount?: string;
+  rating?: string;
   reviewCount?: string;
   description?: string;
+  sourcePlatform?: ServerSourcePlatform;
+  sourceAuthor?: string;
   benefits: string[];
-  style?: "review" | "unbox";
+  style?: ServerVideoStyle;
   duration?: 30 | 45 | 60;
   tone?: string;
   avatarName?: string;
@@ -82,30 +87,238 @@ function mapVoiceToGeminiSpeaker(voiceLabel: string): { voice: string; style: st
   }
 }
 
+function detectServerSourcePlatform(input: string): ServerSourcePlatform {
+  const trimmed = input.trim();
+  if (!trimmed) return "manual";
+  const hasUrlShape =
+    /^https?:\/\//i.test(trimmed) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(trimmed);
+  if (!hasUrlShape) return "manual";
+  try {
+    const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const host = new URL(normalized).hostname.toLowerCase();
+    if (host.includes("shopee.") || host.includes("shp.ee")) return "shopee";
+    if (host.includes("tiktok.com") || host.includes("tiktokv.com")) return "tiktok";
+    if (host.includes("youtube.com") || host.includes("youtu.be")) return "youtube";
+    if (host.includes("facebook.com") || host.includes("fb.watch") || host.includes("fb.com")) {
+      return "facebook";
+    }
+    return "web";
+  } catch {
+    return "manual";
+  }
+}
+
+function extractYouTubeVideoIdServer(rawUrl: string): string | null {
+  try {
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const u = new URL(normalized);
+    const host = u.hostname.toLowerCase();
+    if (host.includes("youtu.be")) {
+      const id = u.pathname.split("/").filter(Boolean)[0];
+      return id && /^[a-zA-Z0-9_-]{8,15}$/.test(id) ? id : null;
+    }
+    if (host.includes("youtube.com")) {
+      const vParam = u.searchParams.get("v");
+      if (vParam && /^[a-zA-Z0-9_-]{8,15}$/.test(vParam)) return vParam;
+      const parts = u.pathname.split("/").filter(Boolean);
+      const idx = parts.findIndex((p) => ["shorts", "embed", "live", "v"].includes(p));
+      if (idx !== -1 && parts[idx + 1] && /^[a-zA-Z0-9_-]{8,15}$/.test(parts[idx + 1])) {
+        return parts[idx + 1];
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+const SERVER_NEWS_HOSTS = [
+  "vnexpress",
+  "tuoitre",
+  "thanhnien",
+  "dantri",
+  "vietnamnet",
+  "cafef",
+  "cafebiz",
+  "genk",
+  "kenh14",
+  "baomoi",
+  "znews",
+  "zingnews",
+  "tinhte",
+  "vtv.vn",
+  "vov.vn",
+  "bbc.",
+  "reuters.",
+  "cnn.",
+  "techcrunch",
+  "theverge",
+];
+
+function recommendServerFormat(
+  platform: ServerSourcePlatform,
+  url: string,
+  title = ""
+): "affiliate" | "review" | "sales" | "news" | "summary" {
+  const lu = url.toLowerCase();
+  const lt = title.toLowerCase();
+  if (platform === "shopee") return "affiliate";
+  if (platform === "youtube") {
+    if (/(review|đánh giá|mở hộp|unbox|trên tay)/i.test(lt)) return "review";
+    if (/(tin tức|thời sự|bản tin|nóng)/i.test(lt)) return "news";
+    return "summary";
+  }
+  if (platform === "tiktok") {
+    if (/(shop|mua|deal|sale|giỏ hàng|affiliate)/i.test(`${lu} ${lt}`)) return "affiliate";
+    if (/(tin|nóng|bản tin)/i.test(lt)) return "news";
+    return "review";
+  }
+  if (platform === "facebook") {
+    if (/(tin|báo|thời sự|cập nhật)/i.test(lt)) return "news";
+    if (/(review|đánh giá)/i.test(lt)) return "review";
+    return "sales";
+  }
+  if (platform === "web") {
+    if (SERVER_NEWS_HOSTS.some((h) => lu.includes(h))) return "news";
+    if (/(lazada|tiki|sendo|hasaki|cellphones|thegioididong|fptshop)/i.test(lu)) return "affiliate";
+    if (/(tin tức|bản tin|thời sự|ra mắt|công bố)/i.test(lt)) return "news";
+    return "summary";
+  }
+  if (/(tin nóng|bản tin|thời sự|sự kiện)/i.test(lt)) return "news";
+  if (/(tóm tắt|bài học|sách|podcast|hướng dẫn)/i.test(lt)) return "summary";
+  if (/(review|đánh giá|mở hộp)/i.test(lt)) return "review";
+  if (/(bán hàng|ưu đãi|combo|khuyến mãi)/i.test(lt)) return "sales";
+  return "affiliate";
+}
+
+function getFormatInstructionBlock(
+  style: ServerVideoStyle | undefined,
+  duration: number,
+  ranges: [string, string, string, string]
+): { formatKey: "affiliate" | "review" | "sales" | "news" | "summary"; frameworkGuide: string; systemRole: string } {
+  const [t1, t2, t3, t4] = ranges;
+  const normalized = !style || style === "unbox" ? "review" : style;
+
+  if (normalized === "news") {
+    return {
+      formatKey: "news",
+      systemRole:
+        "Bạn là biên tập viên bản tin ngắn chuyên nghiệp (chuẩn truyền hình số & TikTok News Việt Nam). Luôn trả về đúng JSON schema, thông tin khách quan, sắc gọn, dễ đọc thành tiếng.",
+      frameworkGuide: [
+        `Định dạng: VIDEO TIN TỨC / ĐIỂM TIN NHANH (${duration} giây).`,
+        `Cấu trúc bắt buộc 4 cảnh chuẩn báo chí 5W1H:`,
+        `- Cảnh 1 (${t1}) TIÊU ĐIỂM NÓNG: Mở đầu ngắn gọn bằng sự kiện hoặc con số đáng chú ý nhất.`,
+        `- Cảnh 2 (${t2}) DIỄN BIẾN 5W1H: Nêu rõ Ai / Cái gì / Ở đâu / Khi nào / Diễn biến chính một cách mạch lạc.`,
+        `- Cảnh 3 (${t3}) TÁC ĐỘNG & BỐI CẢNH: Phân tích 2–3 tác động thực tế đến người xem hoặc thị trường.`,
+        `- Cảnh 4 (${t4}) GÓC NHÌN & BÌNH LUẬN: Kết gọn và đặt câu hỏi mở mời người xem bình luận & theo dõi kênh (TUYỆT ĐỐI KHÔNG nhắc giỏ hàng mua sắm).`,
+      ].join("\n"),
+    };
+  }
+
+  if (normalized === "summary") {
+    return {
+      formatKey: "summary",
+      systemRole:
+        "Bạn là chuyên gia tóm tắt kiến thức, video YouTube, sách và bài phân tích dài thành video ngắn cô đọng, dễ nhớ, giữ chân người xem cao. Trả về đúng JSON schema.",
+      frameworkGuide: [
+        `Định dạng: VIDEO TÓM TẮT NỘI DUNG / KIẾN THỨC (${duration} giây).`,
+        `Cấu trúc bắt buộc 4 cảnh cô đọng giá trị:`,
+        `- Cảnh 1 (${t1}) LUẬN ĐIỂM CHÍNH: Hứa hẹn giá trị tiết kiệm thời gian và nêu chủ đề cốt lõi.`,
+        `- Cảnh 2 (${t2}) Ý CỐT LÕI 1: Trình bày luận điểm/bài học nền tảng đầu tiên thật rõ ràng.`,
+        `- Cảnh 3 (${t3}) Ý CỐT LÕI 2 & 3: Chắt lọc 2 ý quan trọng nhất kèm ví dụ hoặc ứng dụng thực tế.`,
+        `- Cảnh 4 (${t4}) ỨNG DỤNG & LƯU LẠI: Tổng kết hành động ngay và kêu gọi lưu video / theo dõi kênh (TUYỆT ĐỐI KHÔNG nhắc giỏ hàng mua sắm).`,
+      ].join("\n"),
+    };
+  }
+
+  if (normalized === "sales") {
+    return {
+      formatKey: "sales",
+      systemRole:
+        "Bạn là chuyên gia Copywriting & Video Marketing chuyển đổi cao (AIDA / PAS) cho Facebook Reels, TikTok Ads và Website tại Việt Nam. Trả về đúng JSON schema, thuyết phục nhưng trung thực.",
+      frameworkGuide: [
+        `Định dạng: VIDEO BÁN HÀNG / MARKETING CHUYỂN ĐỔI (${duration} giây).`,
+        `Cấu trúc bắt buộc 4 cảnh chuẩn PAS/AIDA:`,
+        `- Cảnh 1 (${t1}) NỖI ĐAU KHÁCH HÀNG: Gọi tên thẳng vấn đề hoặc mong muốn cấp thiết của khách hàng.`,
+        `- Cảnh 2 (${t2}) GIẢI PHÁP KHÁC BIỆT: Giới thiệu sản phẩm/dịch vụ và điểm nổi bật khác hẳn lựa chọn đại trà.`,
+        `- Cảnh 3 (${t3}) ƯU ĐÃI & CAM KẾT: Nêu 2–3 lợi ích thực tế + bằng chứng khách hàng hài lòng / cam kết chất lượng.`,
+        `- Cảnh 4 (${t4}) CHỐT ĐƠN NGAY: Nhấn mạnh mức giá ưu đãi và kêu gọi nhắn tin hoặc bấm đặt hàng ngay hôm nay.`,
+      ].join("\n"),
+    };
+  }
+
+  if (normalized === "review") {
+    return {
+      formatKey: "review",
+      systemRole:
+        "Bạn là KOC / Reviewer công tâm giàu kinh nghiệm tại Việt Nam, nổi tiếng với phong cách review mở hộp chân thật, phân tích ưu điểm và đối tượng phù hợp. Trả về đúng JSON schema.",
+      frameworkGuide: [
+        `Định dạng: VIDEO REVIEW & MỞ HỘP SẢN PHẨM THỰC TẾ (${duration} giây).`,
+        `Cấu trúc bắt buộc 4 cảnh review có tâm:`,
+        `- Cảnh 1 (${t1}) MỞ HỘP & ẤN TƯỢNG: Câu mở đầu gây tò mò sau khi trải nghiệm trực tiếp trên tay.`,
+        `- Cảnh 2 (${t2}) TEST THỰC TẾ: Mô tả cảm nhận thực tế về chất liệu, thiết kế hoặc hiệu năng ngay khi dùng.`,
+        `- Cảnh 3 (${t3}) ƯU ĐIỂM & AI NÊN MUA: Nêu 3 điểm sáng thực tế kèm 1 lưu ý nhỏ chân thật giúp tăng độ tin cậy.`,
+        `- Cảnh 4 (${t4}) KẾT LUẬN MUA: Chấm điểm/tổng kết tầm giá và gợi ý nơi xem chi tiết cho người cần.`,
+      ].join("\n"),
+    };
+  }
+
+  return {
+    formatKey: "affiliate",
+    systemRole:
+      "Bạn là chuyên gia sáng tạo nội dung TikTok Shop & Shopee Video Affiliate hàng đầu Việt Nam. Luôn trả về đúng JSON schema, lời thoại tiếng Việt tự nhiên, chân thật, đúng thời lượng từng cảnh, không phóng đại công dụng.",
+    frameworkGuide: [
+      `Định dạng: VIDEO AFFILIATE GẮN GIỎ HÀNG (${duration} giây).`,
+      `Cấu trúc bắt buộc 4 cảnh tối ưu chốt đơn Affiliate:`,
+      `- Cảnh 1 (${t1}) HOOK: Mở đầu 3 giây giữ chân người lướt cực mạnh.`,
+      `- Cảnh 2 (${t2}) VẤN ĐỀ: Nêu nỗi lo phổ biến khi mua sắm online để đồng cảm.`,
+      `- Cảnh 3 (${t3}) 3 LỢI ÍCH + BẰNG CHỨNG: Trình bày 3 lợi ích cốt lõi kết hợp khéo lượt bán & điểm đánh giá sao.`,
+      `- Cảnh 4 (${t4}) CTA GIỎ HÀNG: Kêu gọi bấm ngay vào giỏ hàng màu vàng góc trái màn hình kẻo hết ưu đãi.`,
+    ].join("\n"),
+  };
+}
+
 function decodeProductNameFromUrl(rawUrl: string): string | null {
   try {
-    const parsed = new URL(rawUrl);
+    const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+    const parsed = new URL(normalized);
     const decodedPath = decodeURIComponent(parsed.pathname);
     // Shopee classic pattern: /Product-Name-Here-i.12345.67890
     const shopeeMatch = decodedPath.match(/^\/(.+?)-i\.\d+\.\d+\/?$/i);
     if (shopeeMatch && shopeeMatch[1]) {
       return shopeeMatch[1].replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
     }
-    // Generic slug fallback (ignore pure IDs like /product/123/456)
-    const segments = decodedPath.split("/").filter(Boolean);
-    const meaningful = segments.find(
-      (seg) => seg.length > 8 && !/^\d+$/.test(seg) && seg !== "product" && seg !== "view"
-    );
-    if (meaningful) {
-      return meaningful
+    const ignored = new Set([
+      "product",
+      "products",
+      "view",
+      "item",
+      "shop",
+      "watch",
+      "shorts",
+      "video",
+      "videos",
+      "reel",
+      "reels",
+      "posts",
+    ]);
+    const segments = decodedPath
+      .split("/")
+      .filter((seg) => seg.length > 6 && !/^\d+$/.test(seg) && !ignored.has(seg.toLowerCase()) && !seg.startsWith("@"))
+      .sort((a, b) => b.length - a.length);
+    if (segments[0]) {
+      return segments[0]
+        .replace(/\.(html?|php|aspx?)$/i, "")
         .replace(/-i\.\d+\.\d+$/i, "")
+        .replace(/-\d{5,}$/i, "")
         .replace(/[-_]+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
     }
     return null;
   } catch {
-    return null;
+    const trimmed = rawUrl.trim();
+    return trimmed.length >= 4 && !trimmed.includes("://") ? trimmed : null;
   }
 }
 
@@ -233,16 +446,116 @@ async function verifyCrispImageUrl(url: string): Promise<boolean> {
   }
 }
 
-async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<string[]> {
-  if (!isSafeExternalHttpsUrl(rawUrl)) return [];
-  // Direct image link supplied by user
+interface ExtractedPageMeta {
+  title?: string;
+  description?: string;
+  author?: string;
+  excerpt?: string;
+  images: string[];
+}
+
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function extractOEmbedMeta(
+  platform: ServerSourcePlatform,
+  rawUrl: string
+): Promise<ExtractedPageMeta> {
+  if (platform === "youtube") {
+    const videoId = extractYouTubeVideoIdServer(rawUrl);
+    const ytFrames = videoId
+      ? [
+          `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/sddefault.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/1.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/2.jpg`,
+          `https://i.ytimg.com/vi/${videoId}/3.jpg`,
+        ]
+      : [];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const resp = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`,
+        { signal: controller.signal }
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        const images = Array.from(
+          new Set([...(data.thumbnail_url ? [data.thumbnail_url] : []), ...ytFrames])
+        );
+        return {
+          title: data.title?.trim(),
+          author: data.author_name?.trim(),
+          images,
+        };
+      }
+    } catch {
+      // keep direct ytimg frames
+    } finally {
+      clearTimeout(timer);
+    }
+    return { images: ytFrames };
+  }
+
+  if (platform === "tiktok") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const resp = await fetch(
+        `https://www.tiktok.com/oembed?url=${encodeURIComponent(rawUrl)}`,
+        { signal: controller.signal }
+      );
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        return {
+          title: data.title?.trim(),
+          author: data.author_name?.trim(),
+          images:
+            data.thumbnail_url && isSafeExternalHttpsUrl(data.thumbnail_url)
+              ? [data.thumbnail_url]
+              : [],
+        };
+      }
+    } catch {
+      // fall through
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { images: [] };
+}
+
+async function extractPageContentAndImages(
+  rawUrl: string,
+  limit = 6
+): Promise<ExtractedPageMeta> {
+  if (!isSafeExternalHttpsUrl(rawUrl)) return { images: [] };
   if (/\.(jpe?g|png|webp|avif)(\?.*)?$/i.test(rawUrl)) {
     const ok = await verifyCrispImageUrl(rawUrl);
-    return ok ? [rawUrl] : [];
+    return { images: ok ? [rawUrl] : [] };
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3800);
+  const timer = setTimeout(() => controller.abort(), 4000);
   try {
     const resp = await fetch(rawUrl, {
       redirect: "follow",
@@ -254,17 +567,46 @@ async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<
         "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
       },
     });
-    if (!resp.ok) return [];
+    if (!resp.ok) return { images: [] };
     const ct = (resp.headers.get("content-type") || "").toLowerCase();
     if (ct.startsWith("image/") && !ct.includes("svg")) {
-      return [rawUrl];
+      return { images: [rawUrl] };
     }
-    if (!ct.includes("text/html")) return [];
+    if (!ct.includes("text/html")) return { images: [] };
 
     const html = (await resp.text()).slice(0, 450_000);
     const baseUrl = resp.url || rawUrl;
     const candidates: string[] = [];
     const seen = new Set<string>();
+
+    const getMetaContent = (pattern: RegExp): string | undefined => {
+      const m = html.match(pattern);
+      return m && m[1] ? decodeHtmlEntities(m[1]) : undefined;
+    };
+
+    const ogTitle =
+      getMetaContent(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+      getMetaContent(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:title["']/i) ||
+      getMetaContent(/<title[^>]*>([^<]+)<\/title>/i);
+
+    const ogDesc =
+      getMetaContent(
+        /<meta[^>]+(?:property|name)=["'](?:og:description|description)["'][^>]+content=["']([^"']+)["']/i
+      ) ||
+      getMetaContent(
+        /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:description|description)["']/i
+      );
+
+    const siteName =
+      getMetaContent(/<meta[^>]+(?:property|name)=["']og:site_name["'][^>]+content=["']([^"']+)["']/i) ||
+      getMetaContent(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:site_name["']/i);
+
+    // Extract clean readable paragraphs for News / Summary / Web articles
+    const pMatches = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
+      .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ")))
+      .filter((t) => t.length >= 45 && !/cookie|đăng nhập|copyright|bản quyền/i.test(t))
+      .slice(0, 6);
+    const excerpt = pMatches.join(" ").slice(0, 950) || undefined;
 
     const pushCandidate = (maybeUrl?: string | null) => {
       if (!maybeUrl) return;
@@ -294,7 +636,6 @@ async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<
       }
     };
 
-    // 1. OpenGraph & Twitter meta images
     const metaMatches = [
       ...html.matchAll(
         /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]+content=["']([^"']+)["']/gi
@@ -305,15 +646,18 @@ async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<
     ];
     for (const m of metaMatches) pushCandidate(m[1]);
 
-    // 2. JSON-LD Product schema images
     const ldBlocks = [
       ...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
     ];
+    let ldArticleText = "";
     for (const block of ldBlocks) {
       try {
         const parsed = JSON.parse(block[1].trim());
         const nodes = Array.isArray(parsed) ? parsed : [parsed];
         for (const node of nodes) {
+          if (typeof node?.articleBody === "string" && !ldArticleText) {
+            ldArticleText = node.articleBody.slice(0, 900);
+          }
           const imgField = node?.image || node?.images;
           if (typeof imgField === "string") pushCandidate(imgField);
           else if (Array.isArray(imgField)) {
@@ -330,7 +674,6 @@ async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<
       }
     }
 
-    // 3. High-res product <img> tags
     const imgTags = [
       ...html.matchAll(/<img[^>]+(?:data-src|data-lazy-src|src)=["'](https?:\/\/[^"']+)["']/gi),
     ];
@@ -339,26 +682,35 @@ async function extractImagesFromProductPage(rawUrl: string, limit = 6): Promise<
       if (candidates.length >= 14) break;
     }
 
-    if (candidates.length === 0) return [];
-
     const checks = await Promise.all(
       candidates.slice(0, 12).map(async (url) => ({
         url,
         ok: await verifyCrispImageUrl(url),
       }))
     );
-    return checks
-      .filter((c) => c.ok)
-      .map((c) => c.url)
-      .slice(0, limit);
+
+    return {
+      title: ogTitle,
+      description: ogDesc,
+      author: siteName,
+      excerpt: ldArticleText || excerpt,
+      images: checks
+        .filter((c) => c.ok)
+        .map((c) => c.url)
+        .slice(0, limit),
+    };
   } catch {
-    return [];
+    return { images: [] };
   } finally {
     clearTimeout(timer);
   }
 }
 
-async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promise<string[]> {
+async function searchProductImagesOnWeb(
+  productQuery: string,
+  limit = 6,
+  isEditorial = false
+): Promise<string[]> {
   const cleanQuery = productQuery.trim();
   if (!cleanQuery) return [];
 
@@ -368,7 +720,6 @@ async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promis
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5500);
   try {
-    // Search exact product name on Bing Images without wallpaper-only filter so real 800x800+ e-commerce photos rank first
     const searchUrl = `https://www.bing.com/images/search?q=${encodeURIComponent(
       cleanQuery
     )}&form=HDRSC2&first=1`;
@@ -383,7 +734,6 @@ async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promis
     });
     if (resp.ok) {
       const html = await resp.text();
-      // Extract high-res murl candidates from Bing image results
       const rawMatches = [...html.matchAll(/murl&quot;:&quot;(https:\/\/[^&]+?)&quot;/g)].map(
         (m) => m[1].replace(/&amp;/g, "&")
       );
@@ -430,9 +780,10 @@ async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promis
     clearTimeout(timer);
   }
 
-  // Top up with crisp 800x800 Bing CDN product images if HTML search yielded fewer than `limit`
   if (verifiedRaw.length < limit) {
-    const angles = ["", "ảnh thật", "chính hãng", "review", "cận cảnh", "thực tế", "chi tiết", "shopee"];
+    const angles = isEditorial
+      ? ["", "tin tức", "minh họa", "xu hướng", "hiện đại", "news", "editorial"]
+      : ["", "ảnh thật", "chính hãng", "review", "cận cảnh", "thực tế", "chi tiết", "shopee"];
     const topUpChecks = await Promise.all(
       angles.map(async (suffix, idx) => {
         const q = suffix ? `${cleanQuery} ${suffix}` : cleanQuery;
@@ -452,11 +803,12 @@ async function searchProductImagesOnWeb(productQuery: string, limit = 6): Promis
     }
   }
 
+  const cleanFlag = isEditorial ? "0" : "1";
   return verifiedRaw
     .slice(0, limit)
     .map(
       (u) =>
-        `/api/image-proxy?url=${encodeURIComponent(u)}&clean=1&product=${encodeURIComponent(
+        `/api/image-proxy?url=${encodeURIComponent(u)}&clean=${cleanFlag}&product=${encodeURIComponent(
           cleanQuery
         )}`
     );
@@ -579,32 +931,36 @@ async function createServer() {
     }
   });
 
-  // On-demand internet product image search when user updates product name
+  // On-demand internet image search when user updates title/topic
   app.post("/api/search-images", async (req: Request, res: Response) => {
     try {
-      const { query } = req.body as { query?: string };
+      const { query, isEditorial } = req.body as { query?: string; isEditorial?: boolean };
       if (!query?.trim()) {
-        res.status(400).json({ error: "Vui lòng nhập tên sản phẩm để tìm ảnh." });
+        res.status(400).json({ error: "Vui lòng nhập tên sản phẩm hoặc chủ đề để tìm ảnh." });
         return;
       }
-      const images = await searchProductImagesOnWeb(query.trim(), 6);
+      const images = await searchProductImagesOnWeb(query.trim(), 6, Boolean(isEditorial));
       res.json({ images });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Lỗi tìm ảnh sản phẩm.";
+      const message = error instanceof Error ? error.message : "Lỗi tìm ảnh từ Internet.";
       res.status(500).json({ error: message });
     }
   });
 
-  // Smart All-in-One AI Product Scanner:
-  // 1) Decodes Shopee/TikTok Shop URL
-  // 2) Searches verified crisp product photos on the internet in parallel
-  // 3) Generates accurate product details + recommended style/avatar/voice + ready 4-scene script + caption!
+  // Smart All-in-One Multi-Source AI Scanner:
+  // Supports Shopee, TikTok, YouTube, Facebook, Web/News articles, and direct topic/text input
+  // Supports 5 video formats: affiliate, review, sales, news, summary
   app.post("/api/scan-product", async (req: Request, res: Response) => {
     try {
-      const { url } = req.body as { url?: string };
-      const trimmedUrl = url?.trim() || "";
-      if (!trimmedUrl) {
-        res.status(400).json({ error: "Vui lòng dán đường dẫn sản phẩm Shopee hoặc TikTok Shop." });
+      const { url, preferredFormat } = req.body as {
+        url?: string;
+        preferredFormat?: "auto" | ServerVideoStyle;
+      };
+      const trimmedInput = url?.trim() || "";
+      if (!trimmedInput) {
+        res.status(400).json({
+          error: "Vui lòng dán link Shopee, TikTok, YouTube, Facebook, trang web hoặc nhập chủ đề.",
+        });
         return;
       }
 
@@ -615,28 +971,78 @@ async function createServer() {
         return;
       }
 
-      const resolvedUrl = await resolveShortUrl(trimmedUrl);
-      const decodedTitle = decodeProductNameFromUrl(resolvedUrl) || decodeProductNameFromUrl(trimmedUrl);
+      const initialPlatform = detectServerSourcePlatform(trimmedInput);
+      const isHttpUrl = initialPlatform !== "manual";
+      const normalizedUrl = isHttpUrl
+        ? /^https?:\/\//i.test(trimmedInput)
+          ? trimmedInput
+          : `https://${trimmedInput}`
+        : trimmedInput;
 
-      // Extract real photos directly from the supplied URL + search Internet in parallel!
-      const directPageImagesPromise = extractImagesFromProductPage(resolvedUrl, 6);
-      const earlyImageSearchPromise = decodedTitle
-        ? searchProductImagesOnWeb(decodedTitle, 6)
+      const resolvedUrl = isHttpUrl ? await resolveShortUrl(normalizedUrl) : trimmedInput;
+      const sourcePlatform = detectServerSourcePlatform(resolvedUrl);
+      const decodedTitle =
+        decodeProductNameFromUrl(resolvedUrl) || decodeProductNameFromUrl(trimmedInput);
+
+      // Extract real metadata + images from oEmbed (YouTube/TikTok) and HTML (Web/Facebook/Shopee) in parallel
+      const [oembedMeta, pageMeta] = isHttpUrl
+        ? await Promise.all([
+            extractOEmbedMeta(sourcePlatform, resolvedUrl),
+            extractPageContentAndImages(resolvedUrl, 6),
+          ])
+        : [{ images: [] }, { images: [] }];
+
+      const bestExtractedTitle = (
+        oembedMeta.title ||
+        pageMeta.title ||
+        decodedTitle ||
+        trimmedInput
+      )
+        .replace(
+          /\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí).*$/i,
+          ""
+        )
+        .trim();
+
+      const targetFormat: "affiliate" | "review" | "sales" | "news" | "summary" =
+        preferredFormat && preferredFormat !== "auto"
+          ? preferredFormat === "unbox"
+            ? "review"
+            : preferredFormat
+          : recommendServerFormat(sourcePlatform, resolvedUrl, bestExtractedTitle);
+
+      const isEditorial = targetFormat === "news" || targetFormat === "summary";
+      const { frameworkGuide, systemRole } = getFormatInstructionBlock(
+        targetFormat,
+        30,
+        getTimeRanges(30)
+      );
+
+      const earlyImageSearchPromise = bestExtractedTitle
+        ? searchProductImagesOnWeb(bestExtractedTitle, 6, isEditorial)
         : Promise.resolve<string[]>([]);
 
       const prompt = [
-        `Hãy phân tích chính xác sản phẩm thương mại điện tử Việt Nam từ đường dẫn sau và chuẩn bị trọn bộ dữ liệu tạo video Affiliate 30 giây sẵn sàng để người dùng duyệt ngay:`,
-        `URL: ${resolvedUrl}`,
-        decodedTitle ? `Tên sản phẩm trích từ đường dẫn: "${decodedTitle}"` : "",
-        `Yêu cầu trả về chính xác đúng sản phẩm này (TUYỆT ĐỐI KHÔNG đổi sang sản phẩm khác):`,
-        `1. Thông tin sản phẩm thực tế tại thị trường Việt Nam: tên chuẩn, giá bán (VNĐ), giá gốc, lượt đã bán ước lượng, điểm sao, số đánh giá, danh mục, mô tả ngắn gọn 2 câu, và 3 lợi ích bán hàng sát thực tế.`,
-        `2. Gợi ý cấu hình video phù hợp nhất với ngành hàng sản phẩm:`,
-        `   - recommendedStyle: "review" hoặc "unbox"`,
-        `   - recommendedTone: "Hài Hước" hoặc "Chân Thật - Gần Gũi" hoặc "Sang Trọng - Chuyên Nghiệp"`,
+        `Hãy phân tích chính xác nội dung từ nguồn đa nền tảng (${sourcePlatform.toUpperCase()}) và tạo trọn bộ dữ liệu sản xuất video ngắn 30 giây chuyên nghiệp:`,
+        `Đầu vào gốc: ${resolvedUrl}`,
+        bestExtractedTitle ? `Tiêu đề / Chủ đề trích xuất: "${bestExtractedTitle}"` : "",
+        oembedMeta.author || pageMeta.author
+          ? `Tác giả / Nguồn / Kênh: ${oembedMeta.author || pageMeta.author}`
+          : "",
+        pageMeta.description ? `Mô tả nguồn: ${pageMeta.description}` : "",
+        pageMeta.excerpt ? `Trích đoạn nội dung thực tế từ trang: ${pageMeta.excerpt}` : "",
+        frameworkGuide,
+        `Yêu cầu dữ liệu JSON trả về (TUYỆT ĐỐI bám sát đúng chủ đề/sản phẩm được gửi):`,
+        isEditorial
+          ? `1. Thông tin nội dung: name (tiêu đề bản tin/tóm tắt cuốn hút), price (nhãn ngắn như "Bản tin 30s" hoặc "Tóm tắt 3 ý"), originalPrice (để trống ""), soldCount (ví dụ "Đang thịnh hành" hoặc "3 ý cốt lõi"), rating ("4.9"), reviewCount ("Cập nhật mới"), category (chủ đề), artVariant ("news" hoặc "summary"), description (tóm tắt bối cảnh 2 câu sắc nét), benefits (ĐÚNG 3 dữ kiện hoặc 3 ý cốt lõi quan trọng nhất).`
+          : `1. Thông tin sản phẩm: name (tên chuẩn), price (giá VNĐ), originalPrice (giá gốc), soldCount, rating, reviewCount, category, artVariant ("fashion"|"beauty"|"tech"|"home"|"baby"|"sports"), description (2 câu sát thực tế), benefits (ĐÚNG 3 lợi ích bán hàng mạnh nhất).`,
+        `2. Gợi ý cấu hình video tối ưu:`,
+        `   - recommendedStyle: "${targetFormat}"`,
+        `   - recommendedTone: chọn 1 trong: "Chân Thật - Gần Gũi" | "Bản Tin Chuyên Nghiệp" | "Hài Hước" | "Sang Trọng - Chuyên Nghiệp" | "Chốt Sale Mạnh Mẽ" | "Kể Chuyện Cuốn Hút"`,
         `   - recommendedVoice: "Giọng Nữ Miền Bắc" | "Giọng Nữ Miền Nam" | "Giọng Nam Miền Bắc" | "Giọng Nam Miền Nam"`,
-        `   - recommendedAvatarName: chọn 1 trong 6 MC phù hợp nhất: "Linh Anh", "Minh Anh", "Thảo Nguyên", "Quốc Bảo", "Đức Huy", "Phương Chi"`,
-        `3. Kịch bản video 30 giây gồm ĐÚNG 4 cảnh (Cảnh 1 0-3s HOOK, Cảnh 2 3-10s VẤN ĐỀ, Cảnh 3 10-25s GIẢI PHÁP + 3 LỢI ÍCH, Cảnh 4 25-30s CTA kêu gọi bấm giỏ hàng góc trái), lời thoại tiếng Việt gần gũi tự nhiên, không nói quá công dụng.`,
-        `4. 6 nhãn ngắn mô tả 6 góc ảnh sản phẩm phù hợp với kịch bản, kèm caption đăng TikTok/Shopee Video và hashtags (có #vidsale #affiliate #review #shopee #xuhuong #kiemtienonline).`,
+        `   - recommendedAvatarName: chọn 1 trong 6 MC: "Linh Anh", "Minh Anh", "Thảo Nguyên", "Quốc Bảo", "Đức Huy", "Phương Chi"`,
+        `3. Kịch bản ĐÚNG 4 cảnh theo đúng khung cấu trúc ở trên, lời thoại tiếng Việt tự nhiên, nhịp đọc mượt 30 giây, không lặp câu.`,
+        `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh, kèm caption đăng mạng xã hội và 6 hashtags phù hợp định dạng.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -712,12 +1118,10 @@ async function createServer() {
 
       let interaction;
       try {
-        // Attempt 1: Gemini 4 Hydrogen structured JSON (bounded to 5.5s for snappy UX)
         const primaryCall = ai.interactions.create({
-          model: "gemini-4-hydrogen",
+          model: "gemini-helium",
           input: prompt,
-          system_instruction:
-            "Bạn là chuyên gia phân tích sản phẩm và biên kịch Affiliate TikTok Shop / Shopee hàng đầu Việt Nam. Trả về đúng JSON schema, thông tin trung thực theo đúng sản phẩm được gửi.",
+          system_instruction: systemRole,
           generation_config: {
             thinking_level: "low",
           },
@@ -729,18 +1133,16 @@ async function createServer() {
           store: false,
         });
         const timeoutErr = new Promise<never>((_resolve, reject) => {
-          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 5500);
+          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 8500);
         });
         interaction = await Promise.race([primaryCall, timeoutErr]);
       } catch (primaryErr: unknown) {
         if (!isRetryableModelError(primaryErr)) throw primaryErr;
 
-        // Attempt 2: Fast, high-availability Gemini 3.5 Flash Lite structured JSON
         interaction = await ai.interactions.create({
           model: "gemini-3.5-flash-lite",
           input: prompt,
-          system_instruction:
-            "Bạn là chuyên gia phân tích sản phẩm và biên kịch Affiliate TikTok Shop / Shopee hàng đầu Việt Nam. Trả về đúng JSON schema, thông tin trung thực theo đúng sản phẩm được gửi.",
+          system_instruction: systemRole,
           response_format: {
             type: "text",
             mime_type: "application/json",
@@ -752,7 +1154,7 @@ async function createServer() {
 
       const rawText = interaction.output_text?.trim();
       if (!rawText) {
-        res.status(502).json({ error: "AI không trả về dữ liệu sản phẩm. Vui lòng thử lại." });
+        res.status(502).json({ error: "AI không trả về dữ liệu nội dung. Vui lòng thử lại." });
         return;
       }
 
@@ -783,30 +1185,44 @@ async function createServer() {
         hashtags?: string[];
       };
 
-      const finalName = parsed.name?.trim() || decodedTitle || "Sản phẩm Shopee";
+      const finalName = parsed.name?.trim() || bestExtractedTitle || "Nội dung nổi bật";
 
-      // Merge images extracted directly from the supplied URL + Internet search photos (up to 6 crisp photos)
-      const [directRawImages, earlyWebImages] = await Promise.all([
-        directPageImagesPromise,
-        earlyImageSearchPromise,
-      ]);
-      const proxiedDirectImages = directRawImages.map(
-        (u) =>
-          `/api/image-proxy?url=${encodeURIComponent(u)}&clean=1&product=${encodeURIComponent(
-            finalName
-          )}`
+      const directRawImages = Array.from(
+        new Set([...oembedMeta.images, ...pageMeta.images])
       );
-      let webImages = earlyWebImages;
+      const cleanFlag = isEditorial ? "0" : "1";
+      const proxiedDirectImages = directRawImages.map((u) =>
+        u.startsWith("https://i.ytimg.com/")
+          ? u
+          : `/api/image-proxy?url=${encodeURIComponent(u)}&clean=${cleanFlag}&product=${encodeURIComponent(
+              finalName
+            )}`
+      );
+
+      let webImages = await earlyImageSearchPromise;
       if (proxiedDirectImages.length + webImages.length < 6 && finalName) {
-        webImages = await searchProductImagesOnWeb(finalName, 6);
+        webImages = await searchProductImagesOnWeb(finalName, 6, isEditorial);
       }
       const verifiedImageUrls = Array.from(
         new Set([...proxiedDirectImages, ...webImages])
       ).slice(0, 6);
 
-      const allowedVariants = new Set(["sports", "tech", "fashion", "home", "beauty", "baby"]);
+      const allowedVariants = new Set([
+        "sports",
+        "tech",
+        "fashion",
+        "home",
+        "beauty",
+        "baby",
+        "news",
+        "summary",
+      ]);
       const artVariant =
-        parsed.artVariant && allowedVariants.has(parsed.artVariant) ? parsed.artVariant : "tech";
+        parsed.artVariant && allowedVariants.has(parsed.artVariant)
+          ? parsed.artVariant
+          : isEditorial
+            ? targetFormat
+            : "tech";
 
       const allowedVoices = new Set([
         "Giọng Nữ Miền Bắc",
@@ -823,13 +1239,20 @@ async function createServer() {
         "Hài Hước",
         "Chân Thật - Gần Gũi",
         "Sang Trọng - Chuyên Nghiệp",
+        "Bản Tin Chuyên Nghiệp",
+        "Chốt Sale Mạnh Mẽ",
+        "Kể Chuyện Cuốn Hút",
       ]);
       const recommendedTone =
         parsed.recommendedTone && allowedTones.has(parsed.recommendedTone)
           ? parsed.recommendedTone
-          : "Chân Thật - Gần Gũi";
-
-      const recommendedStyle = parsed.recommendedStyle === "unbox" ? "unbox" : "review";
+          : targetFormat === "news"
+            ? "Bản Tin Chuyên Nghiệp"
+            : targetFormat === "summary"
+              ? "Kể Chuyện Cuốn Hút"
+              : targetFormat === "sales"
+                ? "Chốt Sale Mạnh Mẽ"
+                : "Chân Thật - Gần Gũi";
 
       const benefits = Array.isArray(parsed.benefits) ? parsed.benefits : [];
       const imageLabels = Array.isArray(parsed.imageLabels) ? parsed.imageLabels : [];
@@ -844,31 +1267,45 @@ async function createServer() {
         }));
 
       res.json({
-        link: trimmedUrl,
+        link: trimmedInput,
+        sourcePlatform,
+        sourceAuthor: oembedMeta.author || pageMeta.author || undefined,
         name: finalName,
-        price: parsed.price?.trim() || "149.000đ",
-        originalPrice: parsed.originalPrice?.trim() || "",
-        soldCount: parsed.soldCount?.trim() || "1,5k",
+        price:
+          parsed.price?.trim() ||
+          (targetFormat === "news"
+            ? "Bản tin nhanh"
+            : targetFormat === "summary"
+              ? "Tóm tắt cốt lõi"
+              : "149.000đ"),
+        originalPrice: isEditorial ? "" : parsed.originalPrice?.trim() || "",
+        soldCount: parsed.soldCount?.trim() || (isEditorial ? "Đang thịnh hành" : "1,5k"),
         rating: parsed.rating?.trim() || "4.9",
-        reviewCount: parsed.reviewCount?.trim() || "420",
-        category: parsed.category?.trim() || "Phụ Kiện",
+        reviewCount: parsed.reviewCount?.trim() || (isEditorial ? "Mới nhất" : "420"),
+        category:
+          parsed.category?.trim() ||
+          (targetFormat === "news"
+            ? "Tin Tức"
+            : targetFormat === "summary"
+              ? "Tóm Tắt Kiến Thức"
+              : "Sản Phẩm"),
         artVariant,
-        description: parsed.description?.trim() || "",
+        description: parsed.description?.trim() || pageMeta.description || "",
         benefits: [
-          benefits[0] || "Thiết kế tiện lợi, chất liệu bền đẹp sử dụng hằng ngày",
-          benefits[1] || "Hoàn thiện chắc chắn, mang lại trải nghiệm thoải mái",
-          benefits[2] || "Mức giá hợp lý, dễ chốt đơn trên Shopee & TikTok Shop",
+          benefits[0] || "Điểm nổi bật cốt lõi thu hút người xem ngay từ đầu",
+          benefits[1] || "Dữ kiện và giá trị thực tế rõ ràng, dễ hiểu",
+          benefits[2] || "Kết luận đáng nhớ giúp tăng tương tác và chuyển đổi",
         ],
         imageLabels: [
-          imageLabels[0] || "Góc ảnh tổng thể sản phẩm",
-          imageLabels[1] || "Cận cảnh chất liệu & chi tiết",
-          imageLabels[2] || "Trải nghiệm sử dụng thực tế",
-          imageLabels[3] || "Tính năng nổi bật chính",
-          imageLabels[4] || "Kích thước & khả năng tương thích",
-          imageLabels[5] || "Đóng gói & phụ kiện đi kèm",
+          imageLabels[0] || "Ảnh tiêu điểm chính",
+          imageLabels[1] || "Bối cảnh & chi tiết thực tế",
+          imageLabels[2] || "Điểm nhấn cốt lõi",
+          imageLabels[3] || "Góc nhìn bổ trợ",
+          imageLabels[4] || "Ảnh minh họa thêm",
+          imageLabels[5] || "Khung hình kết thúc",
         ],
         verifiedImageUrls,
-        recommendedStyle,
+        recommendedStyle: targetFormat,
         recommendedTone,
         recommendedVoice,
         recommendedAvatarName: parsed.recommendedAvatarName?.trim() || "Linh Anh",
@@ -877,22 +1314,24 @@ async function createServer() {
         hashtags:
           Array.isArray(parsed.hashtags) && parsed.hashtags.length > 0
             ? parsed.hashtags
-            : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
+            : isEditorial
+              ? ["#vidsale", "#tintuc", "#tomtat", "#kienthuc", "#xuhuong", "#videoai"]
+              : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#banhang"],
         sources: [],
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : "Không thể quét sản phẩm từ link này.";
+      const message = error instanceof Error ? error.message : "Không thể quét dữ liệu từ nguồn này.";
       console.error("[/api/scan-product] Error:", error);
-      res.status(500).json({ error: `Lỗi quét link sản phẩm: ${message}` });
+      res.status(500).json({ error: `Lỗi quét nguồn nội dung: ${message}` });
     }
   });
 
-  // Generate structured 4-scene VidSale affiliate script via Gemini Interactions API
+  // Generate structured 4-scene multi-format script via Gemini Interactions API
   app.post("/api/generate-script", async (req: Request, res: Response) => {
     try {
       const body = req.body as GenerateScriptBody;
       if (!body || !body.productName?.trim()) {
-        res.status(400).json({ error: "Vui lòng cung cấp tên sản phẩm để tạo kịch bản." });
+        res.status(400).json({ error: "Vui lòng cung cấp tiêu đề hoặc tên sản phẩm để tạo kịch bản." });
         return;
       }
 
@@ -904,24 +1343,34 @@ async function createServer() {
       }
 
       const duration = body.duration === 45 || body.duration === 60 ? body.duration : 30;
-      const [t1, t2, t3, t4] = getTimeRanges(duration);
+      const ranges = getTimeRanges(duration);
+      const [t1, t2, t3, t4] = ranges;
       const benefitsText = (body.benefits || [])
         .filter((b) => b.trim().length > 0)
         .join("; ");
-      const styleLabel =
-        body.style === "unbox"
-          ? "Mở hộp (Unbox): cầm sản phẩm trên tay, quay cận cảnh bao bì và chất liệu thực tế"
-          : "Review Thật: đóng vai người đã mua và sử dụng thực tế, chia sẻ chân thật, dễ ra đơn";
+
+      const { formatKey, frameworkGuide, systemRole } = getFormatInstructionBlock(
+        body.style,
+        duration,
+        ranges
+      );
+      const isEditorial = formatKey === "news" || formatKey === "summary";
       const toneLabel = body.tone || "Chân Thật - Gần Gũi";
 
       const prompt = [
-        `Bạn là chuyên gia viết kịch bản Affiliate. Viết kịch bản video ${duration} giây cho sản phẩm ${body.productName}, giá ${body.price || "ưu đãi"}, đã bán ${body.soldCount || "nhiều lượt"}, đánh giá ${body.rating || "4.8"} sao, 3 lợi ích: ${benefitsText || "chất lượng tốt, giá hợp lý, dễ sử dụng"}.`,
-        `Cấu trúc bắt buộc 4 cảnh: Cảnh 1 (${t1}) HOOK + Cảnh 2 (${t2}) VẤN ĐỀ + Cảnh 3 (${t3}) GIẢI PHÁP & 3 LỢI ÍCH (có nhắc khéo số đã bán ${body.soldCount} và đánh giá ${body.rating} sao) + Cảnh 4 (${t4}) CTA kêu gọi bấm vào giỏ hàng màu vàng góc trái màn hình.`,
-        `Phong cách video: ${styleLabel}.`,
+        frameworkGuide,
+        `Chủ đề / Sản phẩm: ${body.productName}.`,
+        body.sourcePlatform ? `Nguồn nội dung: ${body.sourcePlatform.toUpperCase()}${body.sourceAuthor ? ` (${body.sourceAuthor})` : ""}.` : "",
+        !isEditorial && body.price
+          ? `Giá ưu đãi: ${body.price}${body.originalPrice ? ` (Giá gốc: ${body.originalPrice})` : ""}, đã bán ${body.soldCount || "nhiều lượt"}, đánh giá ${body.rating || "4.9"} sao.`
+          : "",
+        `3 ý cốt lõi / lợi ích chính cần đưa vào kịch bản: ${benefitsText || "giá trị rõ ràng, dễ hiểu, đáng chú ý"}.`,
+        body.description ? `Bối cảnh / mô tả chi tiết: ${body.description}.` : "",
         `Tông giọng kịch bản: ${toneLabel}.`,
-        body.description ? `Mô tả thêm về sản phẩm: ${body.description}.` : "",
-        `Văn phong gần gũi, tiếng Việt tự nhiên như TikToker Việt Nam thật sự nói chuyện, ngắn gọn dễ đọc thành tiếng, không nói quá công dụng, không vi phạm chính sách sàn.`,
-        `Ngoài 4 cảnh kịch bản, hãy viết thêm 1 caption đăng TikTok/Shopee Video hấp dẫn gồm tiêu đề + 3 lợi ích + CTA ngắn, và danh sách hashtag có chứa #vidsale #affiliate #review #shopee #xuhuong #kiemtienonline.`,
+        `Yêu cầu chất lượng biên kịch:`,
+        `- Viết lời thoại tiếng Việt tự nhiên, nhịp câu sắc gọn để đọc thành tiếng thật hay, khớp hoàn hảo thời lượng ${duration} giây (~${Math.round(duration * 2.8)}–${Math.round(duration * 3.3)} từ tổng cộng).`,
+        `- Không viết ký hiệu kỹ thuật thừa trong lời thoại (không ghi [nhạc], [cười], hay số cảnh bên trong dialogue).`,
+        `- Kèm 1 caption hấp dẫn phù hợp định dạng và 6 hashtags tiếng Việt liên quan.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -931,52 +1380,33 @@ async function createServer() {
         properties: {
           scenes: {
             type: "array",
-            description: "Danh sách đúng 4 cảnh theo cấu trúc Hook, Vấn đề, Giải pháp + 3 lợi ích, CTA",
+            description: "Danh sách đúng 4 cảnh theo cấu trúc của định dạng video",
             items: {
               type: "object",
               properties: {
-                label: {
-                  type: "string",
-                  description: "Tên cảnh ngắn gọn, ví dụ: HOOK, VẤN ĐỀ, GIẢI PHÁP + 3 LỢI ÍCH, CTA",
-                },
-                timeRange: {
-                  type: "string",
-                  description: "Khoảng thời gian cảnh, ví dụ: 0-3s",
-                },
-                dialogue: {
-                  type: "string",
-                  description: "Lời thoại tiếng Việt đọc lên trong cảnh này",
-                },
-                visualNote: {
-                  type: "string",
-                  description: "Gợi ý góc quay hoặc hành động minh họa ngắn gọn",
-                },
+                label: { type: "string" },
+                timeRange: { type: "string" },
+                dialogue: { type: "string" },
+                visualNote: { type: "string" },
               },
               required: ["label", "timeRange", "dialogue", "visualNote"],
             },
           },
-          caption: {
-            type: "string",
-            description: "Caption đăng video gồm tiêu đề, 3 lợi ích chính và lời kêu gọi bấm giỏ hàng",
-          },
+          caption: { type: "string" },
           hashtags: {
             type: "array",
             items: { type: "string" },
-            description: "Danh sách hashtag bắt đầu bằng #",
           },
         },
         required: ["scenes", "caption", "hashtags"],
       };
 
-      const scriptSystemInstruction =
-        "Bạn là chuyên gia sáng tạo nội dung TikTok Shop & Shopee Video Affiliate hàng đầu Việt Nam. Luôn trả về đúng định dạng JSON theo schema yêu cầu, lời thoại tiếng Việt tự nhiên, chân thật, đúng thời lượng từng cảnh, không phóng đại công dụng.";
-
       let interaction;
       try {
-        interaction = await ai.interactions.create({
-          model: "gemini-4-hydrogen",
+        const primaryCall = ai.interactions.create({
+          model: "gemini-helium",
           input: prompt,
-          system_instruction: scriptSystemInstruction,
+          system_instruction: systemRole,
           generation_config: {
             thinking_level: "low",
           },
@@ -987,6 +1417,10 @@ async function createServer() {
             schema: scriptSchema,
           },
         });
+        const timeoutErr = new Promise<never>((_resolve, reject) => {
+          setTimeout(() => reject(new Error("SCRIPT_TIMEOUT")), 9000);
+        });
+        interaction = await Promise.race([primaryCall, timeoutErr]);
       } catch (primaryErr: unknown) {
         const msg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
         const retryable =
@@ -995,13 +1429,15 @@ async function createServer() {
           msg.includes("RESOURCE_EXHAUSTED") ||
           msg.includes("UNAVAILABLE") ||
           msg.includes("quota") ||
-          msg.includes("high demand");
+          msg.includes("high demand") ||
+          msg.includes("SCRIPT_TIMEOUT") ||
+          msg.includes("404");
         if (!retryable) throw primaryErr;
 
         interaction = await ai.interactions.create({
           model: "gemini-3.5-flash-lite",
           input: prompt,
-          system_instruction: scriptSystemInstruction,
+          system_instruction: systemRole,
           store: false,
           response_format: {
             type: "text",
@@ -1017,7 +1453,7 @@ async function createServer() {
         return;
       }
 
-      const parsed = JSON.parse(rawText) as {
+      const parsed = JSON.parse(extractJsonObject(rawText)) as {
         scenes: Array<{
           label: string;
           timeRange: string;
@@ -1042,7 +1478,9 @@ async function createServer() {
         hashtags:
           Array.isArray(parsed.hashtags) && parsed.hashtags.length > 0
             ? parsed.hashtags
-            : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
+            : isEditorial
+              ? ["#vidsale", "#tintuc", "#tomtat", "#kienthuc", "#xuhuong", "#videoai"]
+              : ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#banhang"],
       });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Không thể kết nối tới Gemini API.";

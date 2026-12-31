@@ -73,6 +73,8 @@ export function ProductVisual({
     beauty: { bg1: "#33162A", bg2: "#140F16", stroke: "#EC4899", tag: "Làm Đẹp" },
     tech: { bg1: "#122136", bg2: "#0D121D", stroke: "#38BDF8", tag: "Điện Tử" },
     sports: { bg1: "#122A2E", bg2: "#0D1418", stroke: "#22D3EE", tag: "Thể Thao & Phụ Kiện" },
+    news: { bg1: "#11243C", bg2: "#0B111C", stroke: "#38BDF8", tag: "Bản Tin Thời Sự" },
+    summary: { bg1: "#102C26", bg2: "#0B1513", stroke: "#10B981", tag: "Tóm Tắt Kiến Thức" },
   };
 
   const p = palettes[artVariant] || palettes.fashion;
@@ -94,6 +96,27 @@ export function ProductVisual({
           </linearGradient>
         </defs>
         <circle cx="90" cy="90" r="68" stroke={p.stroke} strokeOpacity="0.22" strokeWidth="1.5" strokeDasharray="4 4" />
+        {artVariant === "news" && (
+          <g>
+            <rect x="42" y="48" width="96" height="84" rx="14" fill="#0F172A" stroke={p.stroke} strokeWidth="3" />
+            <rect x="52" y="58" width="44" height="14" rx="4" fill="#EF4444" />
+            <line x1="104" y1="65" x2="128" y2="65" stroke="#FACC15" strokeWidth="3" strokeLinecap="round" />
+            <rect x="52" y="80" width="76" height="10" rx="3" fill="#FFFFFF" fillOpacity="0.85" />
+            <rect x="52" y="96" width="60" height="8" rx="3" fill="#FFFFFF" fillOpacity="0.45" />
+            <rect x="52" y="110" width="68" height="8" rx="3" fill={p.stroke} fillOpacity="0.55" />
+          </g>
+        )}
+        {artVariant === "summary" && (
+          <g>
+            <rect x="46" y="44" width="88" height="92" rx="14" fill="#0F1E1A" stroke={p.stroke} strokeWidth="3" />
+            <circle cx="62" cy="68" r="5" fill="#FACC15" />
+            <line x1="74" y1="68" x2="120" y2="68" stroke="#FFFFFF" strokeOpacity="0.88" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="62" cy="90" r="5" fill={p.stroke} />
+            <line x1="74" y1="90" x2="116" y2="90" stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="4" strokeLinecap="round" />
+            <circle cx="62" cy="112" r="5" fill="#EC4899" />
+            <line x1="74" y1="112" x2="112" y2="112" stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="4" strokeLinecap="round" />
+          </g>
+        )}
         {artVariant === "sports" && (
           <g>
             {/* Running Armband Strap */}

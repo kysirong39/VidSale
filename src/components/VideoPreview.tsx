@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Download,
   Film,
   Heart,
   Loader2,
   MessageCircle,
   Mic,
+  Music,
+  Newspaper,
   Pause,
   Play,
   Plus,
@@ -31,11 +34,17 @@ import type {
   VoiceOption,
 } from "../types";
 import {
+  getVideoFormatSpec,
+  isEditorialFormat,
+  normalizeVideoFormat,
+} from "../data/mockData";
+import {
   buildTimedSubtitleSegments,
   computeSyncedSpeechProgress,
   getActiveSubtitleState,
 } from "../utils/subtitleSync";
 import { exportAffiliateVideo } from "../utils/videoExporter";
+import { startProceduralBgm, type BgmHandle } from "../utils/bgmSynth";
 import {
   postApiJson,
   speakWithBrowserSpeech,
@@ -107,7 +116,6 @@ export function VideoPreview({
   const [audioError, setAudioError] = useState<string | null>(null);
   const [sceneProgress, setSceneProgress] = useState(0); // 0..1 within current scene
   const [speechProgress, setSpeechProgress] = useState(0); // 0..1 speech-trimmed sync for 1-line captions
-  // Default = CLEAN export video frame (no fake TikTok like/comment/share buttons inside video!)
   const [previewMode, setPreviewMode] = useState<"clean" | "tiktok-ui">("clean");
   const [liked, setLiked] = useState(false);
   const [showVoicePicker, setShowVoicePicker] = useState(false);
@@ -124,6 +132,19 @@ export function VideoPreview({
   const playTokenRef = useRef(0);
   const fallbackTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
+  const bgmCtxRef = useRef<AudioContext | null>(null);
+  const bgmHandleRef = useRef<BgmHandle | null>(null);
+
+  const formatId = normalizeVideoFormat(styleConfig.style);
+  const formatSpec = getVideoFormatSpec(formatId);
+  const isEditorial = isEditorialFormat(formatId);
+  const captionStyle = styleConfig.captionStyle || formatSpec.defaultCaptionStyle || "highlight";
+  const bgmMood = styleConfig.bgmMood ?? formatSpec.defaultBgm ?? "none";
+
+  const isPortrait = styleConfig.aspectRatio === "9:16";
+  const isSquare = styleConfig.aspectRatio === "1:1";
+  const isLandscape = styleConfig.aspectRatio === "16:9";
+  const isTikTokSim = isPortrait && previewMode === "tiktok-ui";
 
   const safeIndex = Math.min(activeSceneIndex, Math.max(scenes.length - 1, 0));
   const currentScene = scenes[safeIndex] || scenes[0];
@@ -149,6 +170,13 @@ export function VideoPreview({
     const currentDur = sceneDurations[safeIndex] || 5;
     return Math.min(totalDuration, before + sceneProgress * currentDur);
   }, [sceneDurations, safeIndex, sceneProgress, totalDuration]);
+
+  const stopBgm = useCallback(() => {
+    if (bgmHandleRef.current) {
+      bgmHandleRef.current.stop();
+      bgmHandleRef.current = null;
+    }
+  }, []);
 
   const clearFallbackTimer = useCallback(() => {
     if (fallbackTimerRef.current !== null) {
@@ -178,7 +206,33 @@ export function VideoPreview({
     }
   }, [clearFallbackTimer]);
 
-  // Fetch & cache real Vietnamese voiceover WAV from Gemini TTS
+  // Manage subtle procedural WebAudio BGM bed continuously across scenes while playing
+  useEffect(() => {
+    stopBgm();
+    if (!isPlaying || isMuted || bgmMood === "none") {
+      return;
+    }
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!bgmCtxRef.current || bgmCtxRef.current.state === "closed") {
+        bgmCtxRef.current = new AudioCtx();
+      }
+      const ctx = bgmCtxRef.current;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      bgmHandleRef.current = startProceduralBgm(ctx, ctx.destination, bgmMood, 0.065);
+    } catch {
+      // ignore if WebAudio is blocked
+    }
+    return () => {
+      stopBgm();
+    };
+  }, [isPlaying, isMuted, bgmMood, stopBgm]);
+
+  // Fetch & cache real Vietnamese voiceover WAV/MP3 from backend or client TTS
   const fetchSceneAudioUrl = useCallback(
     async (scene: ScriptScene): Promise<string> => {
       const text = scene.dialogue.trim();
@@ -237,6 +291,7 @@ export function VideoPreview({
   useEffect(() => {
     if (generationVersion > 0 && scenes[0]?.dialogue?.trim()) {
       stopAudio();
+      stopBgm();
       setIsPlaying(false);
       setSceneProgress(0);
       setSpeechProgress(0);
@@ -262,7 +317,7 @@ export function VideoPreview({
     [scenes.length, onSelectSceneIndex]
   );
 
-  // Drive playback for active scene (real Gemini TTS audio + smooth visual timer when muted)
+  // Drive playback for active scene (real Vietnamese TTS audio + smooth visual timer when muted)
   useEffect(() => {
     if (!isPlaying || !currentScene) {
       stopAudio();
@@ -369,7 +424,6 @@ export function VideoPreview({
         if (playTokenRef.current !== token) return;
         setIsLoadingAudio(false);
         const msg = err instanceof Error ? err.message : "";
-        // Seamless browser speech fallback on static hosts or network issues
         if (msg && msg !== "STATIC_HOST" && !msg.toLowerCase().includes("abort")) {
           setAudioError("Đang phát bằng giọng đọc dự phòng trên trình duyệt.");
         }
@@ -397,11 +451,14 @@ export function VideoPreview({
     return () => {
       playTokenRef.current++;
       stopAudio();
+      stopBgm();
+      if (bgmCtxRef.current && bgmCtxRef.current.state !== "closed") {
+        bgmCtxRef.current.close().catch(() => {});
+      }
     };
-  }, [stopAudio]);
+  }, [stopAudio, stopBgm]);
 
-  // Unlock browser media playback synchronously on user click using a separate scratch Audio instance
-  // (never touching audioElRef.current so it can never race with and pause the real voiceover!)
+  // Unlock browser media playback + WebAudio BGM synchronously on user click
   const unlockAudioElement = () => {
     try {
       const scratch = new Audio(
@@ -414,6 +471,16 @@ export function VideoPreview({
       }
       audioElRef.current.muted = isMuted;
       audioElRef.current.volume = 1;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!bgmCtxRef.current || bgmCtxRef.current.state === "closed") {
+        bgmCtxRef.current = new AudioCtx();
+      }
+      if (bgmCtxRef.current.state === "suspended") {
+        bgmCtxRef.current.resume().catch(() => {});
+      }
     } catch {
       // ignore unlock errors
     }
@@ -423,10 +490,11 @@ export function VideoPreview({
     if (isExportingVideo) return;
     setIsPlaying(false);
     stopAudio();
+    stopBgm();
     setExportError(null);
     setIsExportingVideo(true);
     setExportProgress(5);
-    setExportStatusText("Đang chuẩn bị giọng đọc AI và hình ảnh...");
+    setExportStatusText("Đang chuẩn bị giọng đọc AI, nhạc nền và hình ảnh...");
     try {
       const result = await exportAffiliateVideo({
         product,
@@ -533,16 +601,17 @@ export function VideoPreview({
     return `0:${sec < 10 ? "0" : ""}${sec}`;
   };
 
-  const isTikTokSim = previewMode === "tiktok-ui";
+  const subtitleMaxChars = isLandscape ? 42 : isSquare ? 34 : isTikTokSim ? 23 : 29;
+  const subtitleMaxWords = isLandscape ? 8 : isSquare ? 7 : isTikTokSim ? 5 : 6;
 
   const subtitleSegments = useMemo(
     () =>
       buildTimedSubtitleSegments(
         currentScene?.dialogue || "",
-        isTikTokSim ? 23 : 29,
-        isTikTokSim ? 5 : 6
+        subtitleMaxChars,
+        subtitleMaxWords
       ),
-    [currentScene?.dialogue, isTikTokSim]
+    [currentScene?.dialogue, subtitleMaxChars, subtitleMaxWords]
   );
 
   const activeSubtitle = useMemo(
@@ -552,11 +621,51 @@ export function VideoPreview({
 
   const activeSegmentTextLen = activeSubtitle.segment?.text.length || 0;
   const subtitleFontClass =
-    activeSegmentTextLen > 28
+    activeSegmentTextLen > 34
       ? "text-[11px]"
-      : activeSegmentTextLen > 23
+      : activeSegmentTextLen > 24
         ? "text-[12px]"
         : "text-[13px]";
+
+  // Dynamic container sizing for 9:16, 1:1, and 16:9
+  const frameOuterWidthClass = isLandscape
+    ? "max-w-[490px] rounded-[22px]"
+    : isSquare
+      ? "max-w-[384px] rounded-[26px]"
+      : "max-w-[332px] rounded-[30px]";
+
+  const frameAspectClass = isLandscape
+    ? "aspect-video rounded-[16px]"
+    : isSquare
+      ? "aspect-square rounded-[20px]"
+      : "aspect-[9/16] rounded-[22px]";
+
+  const controlsMaxWidthClass = isLandscape
+    ? "max-w-[490px]"
+    : isSquare
+      ? "max-w-[384px]"
+      : "max-w-[332px]";
+
+  const kenBurnsTransform = isPlaying
+    ? safeIndex % 2 === 0
+      ? "scale(1.045) translate3d(0, -1%, 0)"
+      : "scale(1.01) translate3d(0, 0, 0)"
+    : safeIndex % 2 === 0
+      ? "scale(1)"
+      : "scale(1.04)";
+
+  const hasMeaningfulPrice =
+    !isEditorial &&
+    Boolean(product.price) &&
+    !/miễn phí|không áp dụng|n\/a/i.test(product.price);
+
+  const hasMeaningfulRating =
+    !isEditorial &&
+    Boolean(product.rating) &&
+    product.soldCount !== "N/A";
+
+  const newsKickerLabel =
+    product.sourceAuthor || product.category || "Điểm Tin Hôm Nay";
 
   return (
     <div className={`${compact ? "" : "lg:sticky lg:top-20"} space-y-3.5`}>
@@ -567,36 +676,42 @@ export function VideoPreview({
           <p className="text-xs text-zinc-400">
             {isTikTokSim
               ? "Đang mô phỏng giao diện TikTok (nút tim/share không dính vào file video)"
-              : `Video sạch ${styleConfig.aspectRatio} · Không chứa nút like/share/comment`}
+              : `${formatSpec.shortName} · ${styleConfig.aspectRatio}${
+                  bgmMood !== "none" ? " · Có nhạc nền" : ""
+                }`}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg border border-[#262634] bg-[#14141A] p-0.5 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setPreviewMode("clean")}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              !isTikTokSim ? "bg-[#7C3AED] text-white" : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <Video className="h-3 w-3" />
-            <span>Video Sạch</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPreviewMode("tiktok-ui")}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-              isTikTokSim ? "bg-[#EC4899] text-white" : "text-zinc-400 hover:text-white"
-            }`}
-          >
-            <Smartphone className="h-3 w-3" />
-            <span>Mô phỏng TikTok</span>
-          </button>
-        </div>
+        {isPortrait && (
+          <div className="flex items-center gap-1 rounded-lg border border-[#262634] bg-[#14141A] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setPreviewMode("clean")}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                !isTikTokSim ? "bg-[#7C3AED] text-white" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Video className="h-3 w-3" />
+              <span>Video Sạch</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewMode("tiktok-ui")}
+              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                isTikTokSim ? "bg-[#EC4899] text-white" : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              <Smartphone className="h-3 w-3" />
+              <span>Mô phỏng TikTok</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* 9:16 Studio Video Frame */}
-      <div className="mx-auto w-full max-w-[332px] rounded-[30px] border-[5px] border-[#252532] bg-[#070709] p-2 shadow-2xl">
+      {/* Responsive Aspect Ratio Studio Video Frame (9:16, 1:1, 16:9) */}
+      <div
+        className={`mx-auto w-full ${frameOuterWidthClass} border-[5px] border-[#252532] bg-[#070709] p-2 shadow-2xl`}
+      >
         <div
           onClick={togglePlayPause}
           role="button"
@@ -608,9 +723,9 @@ export function VideoPreview({
             }
           }}
           aria-label={isPlaying ? "Bấm để tạm dừng video" : "Bấm để phát video kèm giọng đọc AI"}
-          className="relative aspect-[9/16] w-full overflow-hidden rounded-[22px] bg-[#0B0B10] select-none cursor-pointer group flex flex-col"
+          className={`relative ${frameAspectClass} w-full overflow-hidden bg-[#0B0B10] select-none cursor-pointer group flex flex-col`}
         >
-          {/* Ambient Background Layer (fills full 9:16 gracefully without distorting foreground product) */}
+          {/* Ambient Background Layer */}
           {!currentScene?.isUserRealClip && currentImage?.imageUrl && (
             <img
               src={currentImage.imageUrl}
@@ -620,10 +735,14 @@ export function VideoPreview({
               className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-125 blur-2xl opacity-30"
             />
           )}
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#09090E]/85 via-[#09090E]/35 to-[#09090E]/95" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#09090E]/85 via-[#09090E]/30 to-[#09090E]/95" />
 
-          {/* TOP SAFE ZONE (Header inside video: subtle AI presenter + optional Free watermark) */}
-          <div className="relative z-20 flex items-center justify-between gap-2 px-3.5 pt-3.5">
+          {/* TOP SAFE ZONE (Subtle AI presenter + optional Free watermark) */}
+          <div
+            className={`relative z-20 flex items-center justify-between gap-2 px-3 ${
+              isLandscape ? "pt-2.5" : "pt-3.5"
+            }`}
+          >
             <div className="flex items-center gap-2 rounded-full bg-black/55 pr-2.5 pl-1 py-1 backdrop-blur-md border border-white/10">
               <div
                 className={`h-6 w-6 overflow-hidden rounded-full border shrink-0 ${
@@ -632,7 +751,7 @@ export function VideoPreview({
               >
                 <AvatarVisual avatar={avatar} className="h-full w-full" />
               </div>
-              <span className="text-[11px] font-semibold text-white truncate max-w-[105px]">
+              <span className="text-[11px] font-semibold text-white truncate max-w-[110px]">
                 {avatar.name}
               </span>
               {isPlaying && !isMuted && !isLoadingAudio && (
@@ -647,18 +766,36 @@ export function VideoPreview({
               )}
             </div>
 
-            {!isPro && (
-              <div className="flex items-center gap-0.5 rounded-md bg-black/60 px-2 py-1 text-[10px] font-extrabold tracking-tight backdrop-blur-sm">
-                <span className="text-[#A78BFA]">Vid</span>
-                <span className="text-[#F472B6]">Sale</span>
-                <Zap className="h-2.5 w-2.5 fill-[#FACC15] text-[#FACC15]" />
-              </div>
-            )}
+            <div className="flex items-center gap-1.5">
+              {bgmMood !== "none" && isPlaying && !isMuted && (
+                <span
+                  className="inline-flex items-center gap-1 rounded-md bg-black/55 px-1.5 py-1 text-[10px] text-zinc-300 backdrop-blur-sm border border-white/10"
+                  title="Nhạc nền đang bật"
+                >
+                  <Music className="h-2.5 w-2.5 text-[#A78BFA]" />
+                </span>
+              )}
+              {!isPro && (
+                <div className="flex items-center gap-0.5 rounded-md bg-black/60 px-2 py-1 text-[10px] font-extrabold tracking-tight backdrop-blur-sm">
+                  <span className="text-[#A78BFA]">Vid</span>
+                  <span className="text-[#F472B6]">Sale</span>
+                  <Zap className="h-2.5 w-2.5 fill-[#FACC15] text-[#FACC15]" />
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* CENTER HERO MEDIA STAGE (Dedicated balanced product frame, razor-sharp, uncropped, zero subtitle overlap!) */}
-          <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-3.5 py-2.5 min-h-0">
-            <div className="relative w-full h-full max-h-[300px] overflow-hidden rounded-2xl border border-white/12 bg-[#111118] shadow-[0_18px_40px_rgba(0,0,0,0.65)]">
+          {/* CENTER HERO MEDIA STAGE */}
+          <div
+            className={`relative z-10 flex-1 flex flex-col items-center justify-center min-h-0 ${
+              isLandscape ? "px-6 py-1.5" : "px-3.5 py-2.5"
+            }`}
+          >
+            <div
+              className={`relative w-full h-full overflow-hidden rounded-2xl border border-white/12 bg-[#111118] shadow-[0_18px_40px_rgba(0,0,0,0.65)] ${
+                isPortrait ? "max-h-[300px]" : ""
+              }`}
+            >
               {currentScene?.isUserRealClip && currentScene.realClipUrl ? (
                 <video
                   ref={videoElRef}
@@ -672,9 +809,7 @@ export function VideoPreview({
                 <div
                   key={`${currentScene?.id}-${isPlaying ? "play" : "idle"}`}
                   className="h-full w-full transition-transform duration-[4500ms] ease-out"
-                  style={{
-                    transform: isPlaying ? "scale(1.035)" : "scale(1)",
-                  }}
+                  style={{ transform: kenBurnsTransform }}
                 >
                   <ProductVisual
                     imageUrl={currentImage?.imageUrl}
@@ -688,8 +823,39 @@ export function VideoPreview({
                 </div>
               )}
 
-              {/* Subtle Price / Rating Proof Strip on Scene 3 & 4 (Clean commercial tag, never blocking product center) */}
-              {safeIndex === 2 && (
+              {/* FORMAT-AWARE STAGE OVERLAYS (Zero internal scene labels!) */}
+              {formatId === "news" && (
+                <>
+                  <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-md bg-red-600/95 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">
+                    <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                    <span>TIN NHANH</span>
+                    <span aria-hidden="true" className="opacity-65">·</span>
+                    <span className="max-w-[115px] truncate font-semibold normal-case">
+                      {newsKickerLabel}
+                    </span>
+                  </div>
+                  {(safeIndex === 0 || safeIndex === scenes.length - 1) && (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/70 to-transparent px-3 pt-5 pb-2">
+                      <p className="text-[11px] font-bold text-white leading-snug line-clamp-1">
+                        {product.name}
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {formatId === "summary" && (
+                <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-md bg-emerald-600/90 px-2.5 py-1 text-[10px] font-extrabold text-white backdrop-blur-md shadow-md">
+                  <BookOpen className="h-3 w-3 shrink-0" />
+                  <span>TÓM TẮT</span>
+                  <span aria-hidden="true" className="opacity-70">·</span>
+                  <span className="tabular-nums">
+                    {safeIndex + 1}/{scenes.length}
+                  </span>
+                </div>
+              )}
+
+              {!isEditorial && safeIndex === 2 && hasMeaningfulRating && (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-lg bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md border border-white/10">
                   <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
                   <span className="font-bold text-[#FACC15] tabular-nums">{product.rating}</span>
@@ -697,7 +863,8 @@ export function VideoPreview({
                   <span className="tabular-nums">Đã bán {product.soldCount}</span>
                 </div>
               )}
-              {safeIndex >= 3 && (
+
+              {!isEditorial && safeIndex >= 3 && hasMeaningfulPrice && (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-baseline gap-1.5 rounded-lg bg-[#FACC15] px-2.5 py-1 text-[#0F0F0F] shadow-md">
                   <span className="font-mono text-xs font-extrabold tabular-nums">
                     {product.price}
@@ -712,31 +879,52 @@ export function VideoPreview({
             </div>
           </div>
 
-          {/* LOWER-THIRD SINGLE-LINE DYNAMIC SUBTITLE (Strictly 1 line per spoken phrase, synced with voice!) */}
+          {/* LOWER-THIRD SINGLE-LINE DYNAMIC SUBTITLE (3 Styles: highlight, broadcast, minimal) */}
           <div
             className={`relative z-20 px-3 ${
-              isTikTokSim ? "pr-14 pb-24" : "pb-6"
+              isTikTokSim ? "pr-14 pb-24" : isLandscape ? "pb-4" : "pb-5"
             }`}
           >
-            <div className="flex items-center justify-center rounded-xl bg-black/82 px-3 py-2.5 backdrop-blur-md border border-white/12 shadow-lg min-h-[42px] overflow-hidden">
+            <div
+              className={
+                captionStyle === "broadcast"
+                  ? "flex items-center justify-center rounded-lg bg-[#0B0F1A]/92 border-l-4 px-3 py-2 backdrop-blur-md border border-white/15 shadow-lg min-h-[38px] overflow-hidden"
+                  : captionStyle === "minimal"
+                    ? "flex items-center justify-center px-2 py-1.5 min-h-[34px] overflow-hidden"
+                    : "flex items-center justify-center rounded-xl bg-black/82 px-3 py-2.5 backdrop-blur-md border border-white/12 shadow-lg min-h-[40px] overflow-hidden"
+              }
+              style={
+                captionStyle === "broadcast"
+                  ? { borderLeftColor: formatSpec.accentHex }
+                  : undefined
+              }
+            >
               {activeSubtitle.segment ? (
                 <p
                   key={`${currentScene?.id}-seg-${activeSubtitle.segmentIndex}`}
-                  className={`${subtitleFontClass} font-extrabold leading-none text-center whitespace-nowrap truncate tracking-[-0.01em] drop-shadow`}
+                  className={`${subtitleFontClass} font-extrabold leading-none text-center whitespace-nowrap truncate tracking-[-0.01em] ${
+                    captionStyle === "minimal"
+                      ? "[text-shadow:0_2px_8px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,1)]"
+                      : "drop-shadow"
+                  }`}
                 >
-                  {activeSubtitle.segment.words.map((word, wIdx) => (
-                    <span
-                      key={`${wIdx}-${word.text}`}
-                      className={
-                        wIdx < activeSubtitle.litWordCount
+                  {activeSubtitle.segment.words.map((word, wIdx) => {
+                    const isLit = wIdx < activeSubtitle.litWordCount;
+                    const colorClass =
+                      captionStyle === "broadcast"
+                        ? isLit
+                          ? "text-white"
+                          : "text-zinc-300/75"
+                        : isLit
                           ? "text-[#FACC15]"
-                          : "text-white/70"
-                      }
-                    >
-                      {word.text}
-                      {wIdx < activeSubtitle.segment!.words.length - 1 ? " " : ""}
-                    </span>
-                  ))}
+                          : "text-white/75";
+                    return (
+                      <span key={`${wIdx}-${word.text}`} className={colorClass}>
+                        {word.text}
+                        {wIdx < activeSubtitle.segment!.words.length - 1 ? " " : ""}
+                      </span>
+                    );
+                  })}
                 </p>
               ) : (
                 <p className="text-[12px] font-bold leading-none text-center whitespace-nowrap truncate text-[#FACC15]">
@@ -746,7 +934,7 @@ export function VideoPreview({
             </div>
           </div>
 
-          {/* OPTIONAL TIKTOK MOBILE UI SIMULATION OVERLAY (ONLY visible when user switches to "Mô phỏng TikTok") */}
+          {/* OPTIONAL TIKTOK MOBILE UI SIMULATION OVERLAY (9:16 only) */}
           {isTikTokSim && (
             <>
               <div
@@ -797,17 +985,30 @@ export function VideoPreview({
               </div>
 
               <div className="pointer-events-none absolute left-3 right-14 bottom-4 z-30 space-y-1.5">
-                <div className="animate-wecan-cart inline-flex max-w-full items-center gap-2 rounded-lg bg-[#FACC15] px-2.5 py-1.5 text-[#0F0F0F] shadow-lg">
-                  <ShoppingBag className="h-3.5 w-3.5 shrink-0 fill-[#0F0F0F] text-[#FACC15]" />
-                  <div className="min-w-0">
-                    <p className="truncate text-[10px] font-extrabold leading-tight">
+                {!isEditorial ? (
+                  <div className="animate-wecan-cart inline-flex max-w-full items-center gap-2 rounded-lg bg-[#FACC15] px-2.5 py-1.5 text-[#0F0F0F] shadow-lg">
+                    <ShoppingBag className="h-3.5 w-3.5 shrink-0 fill-[#0F0F0F] text-[#FACC15]" />
+                    <div className="min-w-0">
+                      <p className="truncate text-[10px] font-extrabold leading-tight">
+                        {product.name}
+                      </p>
+                      <p className="font-mono text-[10px] font-bold tabular-nums leading-tight">
+                        {product.price} · Giỏ hàng TikTok
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="inline-flex max-w-full items-center gap-2 rounded-lg bg-black/75 border border-white/15 px-2.5 py-1.5 text-white backdrop-blur-md">
+                    {formatId === "news" ? (
+                      <Newspaper className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                    ) : (
+                      <BookOpen className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    )}
+                    <p className="truncate text-[10px] font-bold leading-tight">
                       {product.name}
                     </p>
-                    <p className="font-mono text-[10px] font-bold tabular-nums leading-tight">
-                      {product.price} · Giỏ hàng TikTok
-                    </p>
                   </div>
-                </div>
+                )}
                 <p className="text-[11px] font-bold text-white">@vidsale.vn</p>
               </div>
             </>
@@ -819,13 +1020,13 @@ export function VideoPreview({
               isPlaying && !isLoadingAudio ? "opacity-0 group-hover:opacity-100" : "opacity-100"
             }`}
           >
-            <div className="flex h-15 w-15 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md border border-white/20 shadow-xl">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md border border-white/20 shadow-xl">
               {isLoadingAudio ? (
-                <Loader2 className="h-7 w-7 animate-spin text-[#FACC15]" />
+                <Loader2 className="h-6 w-6 animate-spin text-[#FACC15]" />
               ) : isPlaying ? (
-                <Pause className="h-7 w-7 fill-white" />
+                <Pause className="h-6 w-6 fill-white" />
               ) : (
-                <Play className="h-7 w-7 fill-[#FACC15] text-[#FACC15] ml-1" />
+                <Play className="h-6 w-6 fill-[#FACC15] text-[#FACC15] ml-0.5" />
               )}
             </div>
             {!isPlaying && !isLoadingAudio && (
@@ -862,8 +1063,8 @@ export function VideoPreview({
         </div>
       </div>
 
-      {/* Explicit Video + Audio Transport Controls + Direct Download Button */}
-      <div className="mx-auto max-w-[332px] space-y-2">
+      {/* Transport Controls + Prominent Download & Create New CTA */}
+      <div className={`mx-auto ${controlsMaxWidthClass} space-y-2`}>
         <div className="flex items-center justify-between gap-2 rounded-xl border border-[#262634] bg-[#16161E] px-3 py-2">
           <div className="flex items-center gap-1.5">
             <button
@@ -911,7 +1112,6 @@ export function VideoPreview({
           </div>
         </div>
 
-        {/* Dedicated Prominent Download Video CTA + Create New Video right under Video Result */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -928,8 +1128,8 @@ export function VideoPreview({
               {isExportingVideo
                 ? `Đang xuất ${exportProgress}%`
                 : isPro
-                  ? "Tải Video HD (No Logo)"
-                  : "Tải Video Xuống HD"}
+                  ? `Tải Video HD ${styleConfig.aspectRatio}`
+                  : `Tải Video HD (${styleConfig.aspectRatio})`}
             </span>
           </button>
 
@@ -973,7 +1173,9 @@ export function VideoPreview({
 
       {/* Audio Error Notice */}
       {audioError && (
-        <div className="mx-auto max-w-[332px] rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-start gap-2">
+        <div
+          className={`mx-auto ${controlsMaxWidthClass} rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-start gap-2`}
+        >
           <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
           <span>{audioError}</span>
         </div>
@@ -1035,7 +1237,7 @@ export function VideoPreview({
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3 py-2.5 text-xs font-semibold text-[#FDE047] hover:bg-[#FACC15]/20 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Upload className="h-3.5 w-3.5" />
-                <span>Thêm Cảnh Thật</span>
+                <span>{isEditorial ? "Chèn Clip B-Roll" : "Thêm Cảnh Thật"}</span>
               </button>
             )}
 
@@ -1079,7 +1281,15 @@ export function VideoPreview({
           <div className="rounded-xl border border-[#252532] bg-[#14141A] px-3.5 py-2.5 text-xs text-zinc-400 flex items-start gap-2.5">
             <Film className="h-4 w-4 text-[#7C3AED] shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              Mẹo tránh bị bóp tương tác: Bấm <strong className="text-zinc-200">Thêm Cảnh Thật</strong> để tải clip 5–10 giây quay tay cầm sản phẩm chèn vào giữa Cảnh 3, giúp video tự nhiên hơn.
+              {isEditorial ? (
+                <>
+                  Mẹo giữ chân người xem: Bấm <strong className="text-zinc-200">Chèn Clip B-Roll</strong> để thêm đoạn quay thực tế hoặc màn hình bài báo vào giữa video, tăng độ tin cậy khi đăng YouTube Shorts &amp; TikTok.
+                </>
+              ) : (
+                <>
+                  Mẹo tránh bị bóp tương tác: Bấm <strong className="text-zinc-200">Thêm Cảnh Thật</strong> để tải clip 5–10 giây quay tay cầm sản phẩm chèn vào giữa Cảnh 3, giúp video tự nhiên hơn.
+                </>
+              )}
             </p>
           </div>
         </>

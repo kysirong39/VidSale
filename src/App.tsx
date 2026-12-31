@@ -7,11 +7,13 @@ import type {
   AvatarVoiceConfig,
   DashboardDayMetric,
   IdeaProduct,
+  PrimaryVideoFormat,
   ProductInfo,
   SavedVideo,
   SavedVideoStatus,
   ScriptScene,
   SmartScanPreparedData,
+  SourcePlatform,
   VideoStyleConfig,
   VoiceOption,
   WizardStep,
@@ -22,6 +24,8 @@ import {
   INITIAL_DASHBOARD_METRICS,
   INITIAL_SAVED_VIDEOS,
   buildDefaultScenes,
+  getVideoFormatSpec,
+  isEditorialFormat,
 } from "./data/mockData";
 import { buildClientGeneratedScript, postApiJson } from "./utils/clientApi";
 import { Header } from "./components/Header";
@@ -50,10 +54,10 @@ const DEFAULT_HASHTAGS = [
 ];
 
 const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
-  { step: 1, label: "Bước 1 · Sản Phẩm" },
-  { step: 2, label: "Bước 2 · Phong Cách" },
-  { step: 3, label: "Bước 3 · Nhân Vật AI" },
-  { step: 4, label: "Bước 4 · Tạo Video" },
+  { step: 1, label: "Bước 1 · Nguồn & Nội Dung" },
+  { step: 2, label: "Bước 2 · Định Dạng" },
+  { step: 3, label: "Bước 3 · MC & Giọng Đọc" },
+  { step: 4, label: "Bước 4 · Studio & Xuất Video" },
 ];
 
 function formatNowVi(): string {
@@ -66,9 +70,12 @@ function formatNowVi(): string {
   return `${dd}/${mm}/${yyyy} · ${hh}:${min}`;
 }
 
-function buildCaptionForProduct(product: ProductInfo): string {
+function buildCaptionForProduct(product: ProductInfo, style?: VideoStyleConfig["style"]): string {
   const validBenefits = product.benefits.filter((b) => b.trim());
   const bulletLines = validBenefits.map((b) => `- ${b}`).join("\n");
+  if (isEditorialFormat(style || product.recommendedFormat)) {
+    return `${product.name}\n${bulletLines}\nBạn nghĩ sao về chủ đề này? Bình luận phía dưới và theo dõi kênh nhé!`;
+  }
   return `${product.name} đang ưu đãi chỉ ${product.price} (${product.soldCount} lượt bán · ${product.rating} sao)!\n${bulletLines}\nBấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`;
 }
 
@@ -80,10 +87,12 @@ export default function App() {
   // Core studio creation state
   const [product, setProduct] = useState<ProductInfo | null>(null);
   const [styleConfig, setStyleConfig] = useState<VideoStyleConfig>({
-    style: "review",
+    style: "affiliate",
     duration: 30,
     aspectRatio: "9:16",
     tone: "Chân Thật - Gần Gũi",
+    bgmMood: "upbeat",
+    captionStyle: "highlight",
   });
   const [avatars, setAvatars] = useState<AIAvatar[]>(INITIAL_AVATARS);
   const [avatarConfig, setAvatarConfig] = useState<AvatarVoiceConfig>({
@@ -93,11 +102,11 @@ export default function App() {
   });
 
   const [scenes, setScenes] = useState<ScriptScene[]>(() =>
-    buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, INITIAL_AVATARS[0].voice, 30)
+    buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, INITIAL_AVATARS[0].voice, 30, "affiliate")
   );
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
   const [caption, setCaption] = useState(() =>
-    buildCaptionForProduct(DEFAULT_SCANNED_PRODUCT)
+    buildCaptionForProduct(DEFAULT_SCANNED_PRODUCT, "affiliate")
   );
   const [hashtags, setHashtags] = useState<string[]>(DEFAULT_HASHTAGS);
 
@@ -116,6 +125,7 @@ export default function App() {
     voice: VoiceOption;
     sceneCount: number;
     webPhotoCount: number;
+    sourcePlatform?: SourcePlatform;
   } | null>(null);
 
   // Persistent localStorage state
@@ -210,7 +220,7 @@ export default function App() {
     setNewProjectKey((k) => k + 1);
     setActiveTab("create");
     setWizardStep(1);
-    showToast("Sẵn sàng tạo video mới — dán link sản phẩm tiếp theo ngay nhé!");
+    showToast("Sẵn sàng tạo video mới — dán link: shopee, tiktok, youtube, web, tin tức,... ngay nhé!");
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -220,21 +230,20 @@ export default function App() {
   };
 
   const handleStep3Next = () => {
-    // Prepare default scenes matching chosen product, voice, and duration if not yet generated
     const prod = product || DEFAULT_SCANNED_PRODUCT;
     setScenes((prev) => {
       if (prev.length === 0 || !hasGeneratedVideo) {
-        return buildDefaultScenes(prod, avatarConfig.voice, styleConfig.duration);
+        return buildDefaultScenes(prod, avatarConfig.voice, styleConfig.duration, styleConfig.style);
       }
       return prev.map((s) => ({ ...s, voice: avatarConfig.voice }));
     });
-    setCaption(buildCaptionForProduct(prod));
+    setCaption(buildCaptionForProduct(prod, styleConfig.style));
     setActiveSceneIndex(0);
     setWizardStep(4);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Smart All-in-One AI Scan completion: auto-fills product, style, avatar, voice, 4-scene script & triggers audio prefetch
+  // Smart All-in-One AI Scan completion: auto-fills content, format, caption style, BGM, avatar, voice & 4-scene script
   const handleSmartScanComplete = (prepared: SmartScanPreparedData) => {
     const matchedAvatar =
       avatars.find(
@@ -243,11 +252,15 @@ export default function App() {
       avatars.find((a) => a.voice === prepared.recommendedVoice) ||
       avatars[0];
 
+    const fmtSpec = getVideoFormatSpec(prepared.recommendedStyle);
+
     setProduct(prepared.product);
     setStyleConfig((prev) => ({
       ...prev,
       style: prepared.recommendedStyle,
       tone: prepared.recommendedTone,
+      bgmMood: fmtSpec.defaultBgm,
+      captionStyle: fmtSpec.defaultCaptionStyle,
     }));
     setAvatarConfig((prev) => ({
       ...prev,
@@ -270,19 +283,40 @@ export default function App() {
       voice: prepared.recommendedVoice,
       sceneCount: prepared.scenes.length,
       webPhotoCount,
+      sourcePlatform: prepared.sourcePlatform,
     });
 
     showToast(
-      `Đã quét xong "${prepared.product.name}" cùng ${webPhotoCount} ảnh chuẩn nét & kịch bản AI sẵn sàng!`
+      `Đã tạo xong bộ ${fmtSpec.name} cho "${prepared.product.name}" cùng ${webPhotoCount} ảnh chuẩn nét!`
     );
   };
 
-  // Apply one of the 5 ready-to-use ad templates directly into Step 4 editor
+  const handleSelectFormatHint = (fmt: PrimaryVideoFormat) => {
+    const spec = getVideoFormatSpec(fmt);
+    setStyleConfig((prev) => ({
+      ...prev,
+      style: fmt,
+      tone: spec.defaultTone,
+      bgmMood: spec.defaultBgm,
+      captionStyle: spec.defaultCaptionStyle,
+    }));
+  };
+
+  // Apply one of the 5 multi-format templates directly into Step 4 editor
   const handleApplyTemplate = (template: AdTemplateHook) => {
     const targetProduct = product || DEFAULT_SCANNED_PRODUCT;
     if (!product) {
-      setProduct(DEFAULT_SCANNED_PRODUCT);
+      setProduct({ ...DEFAULT_SCANNED_PRODUCT, recommendedFormat: template.format });
     }
+    const fmtSpec = getVideoFormatSpec(template.format);
+    setStyleConfig((prev) => ({
+      ...prev,
+      style: template.format,
+      tone: fmtSpec.defaultTone,
+      bgmMood: fmtSpec.defaultBgm,
+      captionStyle: fmtSpec.defaultCaptionStyle,
+    }));
+
     const selectedImgs = targetProduct.images.filter((i) => i.selected);
     const pool = selectedImgs.length > 0 ? selectedImgs : targetProduct.images;
 
@@ -297,22 +331,30 @@ export default function App() {
     }));
 
     setScenes(mappedScenes);
-    setCaption(template.caption);
-    setHashtags(DEFAULT_HASHTAGS);
+    setCaption(template.caption.replace(/\[Tên sản phẩm\]/g, targetProduct.name));
+    setHashtags(
+      fmtSpec.isEditorial
+        ? ["#vidsale", "#tintuc", "#tomtat", "#kienthuc", "#xuhuong", "#videoai"]
+        : DEFAULT_HASHTAGS
+    );
     setActiveSceneIndex(0);
     setHasGeneratedVideo(false);
     setCurrentSavedId(null);
     setActiveTab("create");
     setWizardStep(4);
-    showToast(`Đã điền mẫu "${template.tag}" vào trình chỉnh sửa!`);
+    showToast(`Đã nạp khung "${template.tag}" vào trình chỉnh sửa!`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Use a trending product from IdeaLibrary -> jump to Step 1 pre-filled
+  // Use a trending idea/product from IdeaLibrary -> jump to Step 1 pre-filled
   const handleUseIdeaProduct = (idea: IdeaProduct) => {
+    const targetFormat = idea.format || "affiliate";
+    const fmtSpec = getVideoFormatSpec(targetFormat);
     const newProduct: ProductInfo = {
       id: `idea-prod-${idea.id}-${Date.now()}`,
       link: idea.link,
+      sourcePlatform: idea.sourcePlatform || "shopee",
+      recommendedFormat: targetFormat,
       name: idea.name,
       price: idea.price,
       originalPrice: idea.originalPrice,
@@ -334,7 +376,7 @@ export default function App() {
         },
         {
           id: "img-idea-2",
-          label: "Cận cảnh chi tiết sản phẩm",
+          label: "Cận cảnh chi tiết",
           imageUrl: idea.category === "Thời Trang" ? DEFAULT_SCANNED_PRODUCT.images[1].imageUrl : undefined,
           artVariant: idea.artVariant,
           accentHex: "#EC4899",
@@ -342,7 +384,7 @@ export default function App() {
         },
         {
           id: "img-idea-3",
-          label: "Trải nghiệm thực tế",
+          label: "Bối cảnh thực tế",
           imageUrl: idea.category === "Thời Trang" ? DEFAULT_SCANNED_PRODUCT.images[2].imageUrl : undefined,
           artVariant: idea.artVariant,
           accentHex: "#FACC15",
@@ -350,21 +392,21 @@ export default function App() {
         },
         {
           id: "img-idea-4",
-          label: "Chất liệu & độ hoàn thiện",
-          artVariant: "fabric",
+          label: "Điểm nhấn cốt lõi",
+          artVariant: fmtSpec.isEditorial ? idea.artVariant : "fabric",
           accentHex: "#A855F7",
           selected: true,
         },
         {
           id: "img-idea-5",
-          label: "Phiên bản & màu sắc",
-          artVariant: "colors",
+          label: "Góc nhìn bổ trợ",
+          artVariant: fmtSpec.isEditorial ? idea.artVariant : "colors",
           accentHex: "#EC4899",
           selected: false,
         },
         {
           id: "img-idea-6",
-          label: "Đóng gói chuẩn sàn",
+          label: "Tổng kết khung hình",
           artVariant: idea.artVariant,
           accentHex: "#38BDF8",
           selected: false,
@@ -373,11 +415,19 @@ export default function App() {
     };
 
     setProduct(newProduct);
+    setStyleConfig((prev) => ({
+      ...prev,
+      style: targetFormat,
+      tone: fmtSpec.defaultTone,
+      bgmMood: fmtSpec.defaultBgm,
+      captionStyle: fmtSpec.defaultCaptionStyle,
+    }));
     setHasGeneratedVideo(false);
     setCurrentSavedId(null);
+    setSmartReadySummary(null);
     setActiveTab("create");
     setWizardStep(1);
-    showToast(`Đã nạp sẵn sản phẩm "${idea.name}" vào Bước 1!`);
+    showToast(`Đã nạp sẵn ý tưởng "${idea.name}" (${fmtSpec.shortName}) vào Bước 1!`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -421,6 +471,8 @@ export default function App() {
         rating: prod.rating,
         reviewCount: prod.reviewCount,
         description: prod.description,
+        sourcePlatform: prod.sourcePlatform,
+        sourceAuthor: prod.sourceAuthor,
         benefits: prod.benefits,
         style: styleConfig.style,
         duration: styleConfig.duration,
@@ -439,6 +491,9 @@ export default function App() {
           originalPrice: prod.originalPrice,
           soldCount: prod.soldCount,
           rating: prod.rating,
+          description: prod.description,
+          sourcePlatform: prod.sourcePlatform,
+          sourceAuthor: prod.sourceAuthor,
           benefits: prod.benefits,
           style: styleConfig.style,
           duration: styleConfig.duration,
@@ -561,6 +616,8 @@ export default function App() {
       duration: styleConfig.duration,
       aspectRatio: styleConfig.aspectRatio,
       tone: styleConfig.tone,
+      bgmMood: styleConfig.bgmMood,
+      captionStyle: styleConfig.captionStyle,
       avatarName: activeAvatar.name,
       voice: avatarConfig.voice,
       scenes: scenes.map((s) => ({
@@ -633,6 +690,8 @@ export default function App() {
       duration: video.duration,
       aspectRatio: video.aspectRatio,
       tone: video.tone,
+      bgmMood: video.bgmMood ?? "upbeat",
+      captionStyle: video.captionStyle ?? "highlight",
     });
     setScenes(video.scenes);
     setCaption(video.caption);
@@ -740,6 +799,7 @@ export default function App() {
               <ProductInput
                 key={newProjectKey}
                 product={product}
+                activeFormat={styleConfig.style}
                 smartReadySummary={smartReadySummary}
                 onChangeProduct={(nextProduct) => {
                   if (nextProduct.id !== product?.id) {
@@ -749,6 +809,7 @@ export default function App() {
                   }
                   setProduct(nextProduct);
                 }}
+                onSelectFormatHint={handleSelectFormatHint}
                 onSmartScanComplete={handleSmartScanComplete}
                 onNext={() => {
                   setWizardStep(2);
@@ -900,10 +961,10 @@ export default function App() {
       <footer className="mt-14 border-t border-[#22222C] bg-[#0B0B0D]">
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-6 text-xs text-zinc-400">
           <p className="font-medium text-zinc-300">
-            VidSale - AI Affiliate Video Maker | Hỗ trợ: support@vidsale.vn
+            VidSale Studio - AI Video Đa Định Dạng | Tin tức · Tóm tắt · Bán hàng · Review · Affiliate
           </p>
           <p className="text-zinc-500">
-            Ai cũng có thể làm Affiliate - Không cần lộ mặt, không cần biết edit
+            Hỗ trợ nguồn Shopee, TikTok, YouTube, Facebook & Web · Xuất video HD kèm giọng đọc tiếng Việt
           </p>
         </div>
       </footer>

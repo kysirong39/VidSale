@@ -2,11 +2,24 @@ export type AppTab = "create" | "ideas" | "my-videos" | "dashboard" | "pricing";
 
 export type WizardStep = 1 | 2 | 3 | 4;
 
+export type SourcePlatform = "shopee" | "tiktok" | "youtube" | "facebook" | "web" | "manual";
+
 export interface ProductMediaItem {
   id: string;
   label: string;
   imageUrl?: string;
-  artVariant?: "fabric" | "waistband" | "colors" | "fashion" | "home" | "baby" | "beauty" | "tech" | "sports";
+  artVariant?:
+    | "fabric"
+    | "waistband"
+    | "colors"
+    | "fashion"
+    | "home"
+    | "baby"
+    | "beauty"
+    | "tech"
+    | "sports"
+    | "news"
+    | "summary";
   accentHex?: string;
   selected: boolean;
 }
@@ -25,19 +38,57 @@ export interface ProductInfo {
   images: ProductMediaItem[];
   category?: string;
   commission?: string;
+  sourcePlatform?: SourcePlatform;
+  sourceAuthor?: string;
+  recommendedFormat?: VideoStyleType;
+  callToAction?: string;
   sources?: Array<{ url: string; title?: string }>;
 }
 
-export type VideoStyleType = "review" | "unbox";
+/**
+ * 5 core multi-purpose video formats + legacy "unbox" preserved for saved videos.
+ */
+export type VideoStyleType = "affiliate" | "review" | "sales" | "news" | "summary" | "unbox";
+
+export type PrimaryVideoFormat = "affiliate" | "review" | "sales" | "news" | "summary";
+
 export type VideoDuration = 30 | 45 | 60;
 export type VideoAspectRatio = "9:16" | "1:1" | "16:9";
-export type ScriptTone = "Hài Hước" | "Chân Thật - Gần Gũi" | "Sang Trọng - Chuyên Nghiệp";
+
+export type ScriptTone =
+  | "Hài Hước"
+  | "Chân Thật - Gần Gũi"
+  | "Sang Trọng - Chuyên Nghiệp"
+  | "Bản Tin Chuyên Nghiệp"
+  | "Chốt Sale Mạnh Mẽ"
+  | "Kể Chuyện Cuốn Hút";
+
+export type BgmMood = "none" | "upbeat" | "news" | "chill";
+export type CaptionStyle = "highlight" | "broadcast" | "minimal";
 
 export interface VideoStyleConfig {
   style: VideoStyleType;
   duration: VideoDuration;
   aspectRatio: VideoAspectRatio;
   tone: ScriptTone;
+  bgmMood?: BgmMood;
+  captionStyle?: CaptionStyle;
+}
+
+export interface VideoFormatSpec {
+  id: PrimaryVideoFormat;
+  name: string;
+  shortName: string;
+  tagline: string;
+  framework: string;
+  structureSteps: [string, string, string, string];
+  bestFor: string;
+  isEditorial: boolean;
+  defaultTone: ScriptTone;
+  defaultBgm: BgmMood;
+  defaultCaptionStyle: CaptionStyle;
+  defaultAspectRatio: VideoAspectRatio;
+  accentHex: string;
 }
 
 export type VoiceOption =
@@ -94,6 +145,7 @@ export interface ScriptScene {
 
 export interface SmartScanPreparedData {
   product: ProductInfo;
+  sourcePlatform: SourcePlatform;
   recommendedStyle: VideoStyleType;
   recommendedTone: ScriptTone;
   recommendedVoice: VoiceOption;
@@ -117,6 +169,8 @@ export interface SavedVideo {
   duration: VideoDuration;
   aspectRatio: VideoAspectRatio;
   tone: ScriptTone;
+  bgmMood?: BgmMood;
+  captionStyle?: CaptionStyle;
   avatarName: string;
   voice: VoiceOption;
   scenes: ScriptScene[];
@@ -125,12 +179,23 @@ export interface SavedVideo {
   productSnapshot: ProductInfo;
 }
 
-export type IdeaCategory = "Tất cả" | "Gia Dụng" | "Thời Trang" | "Mẹ & Bé" | "Làm Đẹp" | "Điện Tử";
+export type IdeaCategory =
+  | "Tất cả"
+  | "Tin Tức"
+  | "Tóm Tắt"
+  | "Bán Hàng"
+  | "Gia Dụng"
+  | "Thời Trang"
+  | "Mẹ & Bé"
+  | "Làm Đẹp"
+  | "Điện Tử";
 
 export interface IdeaProduct {
   id: string;
   name: string;
   category: Exclude<IdeaCategory, "Tất cả">;
+  format?: PrimaryVideoFormat;
+  sourcePlatform?: SourcePlatform;
   price: string;
   originalPrice: string;
   commissionRate: string;
@@ -148,6 +213,7 @@ export interface IdeaProduct {
 
 export interface AdTemplateHook {
   id: string;
+  format: PrimaryVideoFormat;
   tag: string;
   title: string;
   hookText: string;
