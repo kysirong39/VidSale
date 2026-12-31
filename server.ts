@@ -49,6 +49,8 @@ interface GenerateScriptBody {
   tone?: string;
   avatarName?: string;
   voiceLabel?: string;
+  variationSeed?: number;
+  previousHook?: string;
 }
 
 function getTimeRanges(duration: number): [string, string, string, string] {
@@ -308,7 +310,7 @@ function decodeProductNameFromUrl(rawUrl: string): string | null {
       .sort((a, b) => b.length - a.length);
     if (segments[0]) {
       return segments[0]
-        .replace(/\.(html?|php|aspx?)$/i, "")
+        .replace(/\.(html?|php|aspx?|chn|ldo|vnn|tpo|gpo)$/i, "")
         .replace(/-i\.\d+\.\d+$/i, "")
         .replace(/-\d{5,}$/i, "")
         .replace(/[-_]+/g, " ")
@@ -555,14 +557,14 @@ async function extractPageContentAndImages(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
+  const timer = setTimeout(() => controller.abort(), 6000);
   try {
     const resp = await fetch(rawUrl, {
       redirect: "follow",
       signal: controller.signal,
       headers: {
         "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
       },
@@ -574,10 +576,11 @@ async function extractPageContentAndImages(
     }
     if (!ct.includes("text/html")) return { images: [] };
 
-    const html = (await resp.text()).slice(0, 450_000);
+    const html = (await resp.text()).slice(0, 500_000);
     const baseUrl = resp.url || rawUrl;
     const candidates: string[] = [];
-    const seen = new Set<string>();
+    const seenUrls = new Set<string>();
+    const seenBaseNames = new Set<string>();
 
     const getMetaContent = (pattern: RegExp): string | undefined => {
       const m = html.match(pattern);
@@ -605,37 +608,69 @@ async function extractPageContentAndImages(
     const pMatches = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
       .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ")))
       .filter((t) => t.length >= 45 && !/cookie|đăng nhập|copyright|bản quyền/i.test(t))
-      .slice(0, 6);
-    const excerpt = pMatches.join(" ").slice(0, 950) || undefined;
+      .slice(0, 8);
+    const excerpt = pMatches.join(" ").slice(0, 1200) || undefined;
 
-    const pushCandidate = (maybeUrl?: string | null) => {
+    const getImageDedupKey = (urlStr: string): string => {
+      try {
+        const u = new URL(urlStr);
+        // Deduplicate CafeF/VCCorp resized variants (e.g. /thumb_w/640/.../image10-xxx.png vs /.../image10-xxx.png)
+        const fileName = u.pathname.split("/").pop()?.toLowerCase() || "";
+        return fileName.length >= 10 ? `${u.hostname.toLowerCase()}/${fileName}` : urlStr;
+      } catch {
+        return urlStr;
+      }
+    };
+
+    const pushCandidate = (maybeUrl?: string | null, isPrimaryMeta = false) => {
       if (!maybeUrl) return;
       const cleaned = maybeUrl.trim().replace(/&amp;/g, "&");
       if (!cleaned || cleaned.startsWith("data:")) return;
       try {
         const abs = new URL(cleaned, baseUrl).href;
         const lower = abs.toLowerCase();
+        const dedupKey = getImageDedupKey(abs);
         if (
           !isSafeExternalHttpsUrl(abs) ||
-          seen.has(abs) ||
+          seenUrls.has(abs) ||
+          seenBaseNames.has(dedupKey) ||
           lower.endsWith(".svg") ||
           lower.endsWith(".gif") ||
           lower.includes("favicon") ||
-          lower.includes("logo") ||
-          lower.includes("avatar") ||
           lower.includes("sprite") ||
           lower.includes("placeholder") ||
-          lower.includes("digicert")
+          lower.includes("digicert") ||
+          lower.includes("web_images/") ||
+          lower.includes("logo.") ||
+          lower.includes("-logo") ||
+          lower.includes("_logo") ||
+          lower.includes("/logo/") ||
+          lower.includes("gravatar") ||
+          lower.includes("/user-avatar") ||
+          lower.includes("/avatars/")
         ) {
           return;
         }
-        seen.add(abs);
+        // Reject tiny sidebar/related-post thumbnails (keep hero og:image and full-size article photos)
+        if (
+          !isPrimaryMeta &&
+          (/\/zoom\/[12]\d\d_/i.test(lower) ||
+            /\/thumb_w\/[123]\d\d\//i.test(lower) ||
+            lower.includes("thumb-noi-dau") ||
+            lower.includes("icon-") ||
+            lower.includes("/icons/"))
+        ) {
+          return;
+        }
+        seenUrls.add(abs);
+        seenBaseNames.add(dedupKey);
         candidates.push(abs);
       } catch {
         // ignore invalid relative URL
       }
     };
 
+    // 1. Primary Hero Images (og:image / twitter:image — Vietnamese news sites like CafeF often name these avatar179864...jpg!)
     const metaMatches = [
       ...html.matchAll(
         /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["'][^>]+content=["']([^"']+)["']/gi
@@ -644,8 +679,9 @@ async function extractPageContentAndImages(
         /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image)["']/gi
       ),
     ];
-    for (const m of metaMatches) pushCandidate(m[1]);
+    for (const m of metaMatches) pushCandidate(m[1], true);
 
+    // 2. JSON-LD article body & structured images
     const ldBlocks = [
       ...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
     ];
@@ -656,17 +692,17 @@ async function extractPageContentAndImages(
         const nodes = Array.isArray(parsed) ? parsed : [parsed];
         for (const node of nodes) {
           if (typeof node?.articleBody === "string" && !ldArticleText) {
-            ldArticleText = node.articleBody.slice(0, 900);
+            ldArticleText = node.articleBody.slice(0, 1200);
           }
           const imgField = node?.image || node?.images;
-          if (typeof imgField === "string") pushCandidate(imgField);
+          if (typeof imgField === "string") pushCandidate(imgField, true);
           else if (Array.isArray(imgField)) {
             for (const entry of imgField) {
-              if (typeof entry === "string") pushCandidate(entry);
-              else if (entry && typeof entry.url === "string") pushCandidate(entry.url);
+              if (typeof entry === "string") pushCandidate(entry, true);
+              else if (entry && typeof entry.url === "string") pushCandidate(entry.url, true);
             }
           } else if (imgField && typeof imgField.url === "string") {
-            pushCandidate(imgField.url);
+            pushCandidate(imgField.url, true);
           }
         }
       } catch {
@@ -674,12 +710,31 @@ async function extractPageContentAndImages(
       }
     }
 
-    const imgTags = [
-      ...html.matchAll(/<img[^>]+(?:data-src|data-lazy-src|src)=["'](https?:\/\/[^"']+)["']/gi),
-    ];
-    for (const m of imgTags) {
-      pushCandidate(m[1]);
-      if (candidates.length >= 14) break;
+    // 3. Prioritize full-res editorial images (data-original / data-src / src) from main article container first
+    const extractImgsFromHtmlChunk = (chunk: string) => {
+      const tagMatches = [...chunk.matchAll(/<img\b[^>]*>/gi)];
+      for (const m of tagMatches) {
+        const tag = m[0];
+        const origMatch = tag.match(/\bdata-original=["'](https?:\/\/[^"']+)["']/i);
+        const lazyMatch = tag.match(/\b(?:data-src|data-lazy-src)=["'](https?:\/\/[^"']+)["']/i);
+        const srcMatch = tag.match(/\bsrc=["'](https?:\/\/[^"']+)["']/i);
+        const bestUrl = origMatch?.[1] || lazyMatch?.[1] || srcMatch?.[1];
+        if (bestUrl) {
+          pushCandidate(bestUrl, false);
+          if (candidates.length >= 14) break;
+        }
+      }
+    };
+
+    const articleContainerMatch =
+      html.match(/<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*(?:detail-content|contentdetail|fck_detail|singular-content|article-body|maincontent|entry-content)[^"']*["'][^>]*>([\s\S]{300,120000})/i) ||
+      html.match(/<article\b[^>]*>([\s\S]{300,120000})<\/article>/i);
+
+    if (articleContainerMatch?.[1]) {
+      extractImgsFromHtmlChunk(articleContainerMatch[1]);
+    }
+    if (candidates.length < 8) {
+      extractImgsFromHtmlChunk(html);
     }
 
     const checks = await Promise.all(
@@ -999,7 +1054,7 @@ async function createServer() {
         trimmedInput
       )
         .replace(
-          /\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí).*$/i,
+          /\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí|CafeF|CafeBiz|Kenh14|Soha|VietnamNet|ZNews).*$/i,
           ""
         )
         .trim();
@@ -1018,9 +1073,11 @@ async function createServer() {
         getTimeRanges(30)
       );
 
-      const earlyImageSearchPromise = bestExtractedTitle
-        ? searchProductImagesOnWeb(bestExtractedTitle, 6, isEditorial)
-        : Promise.resolve<string[]>([]);
+      const directImgCount = oembedMeta.images.length + pageMeta.images.length;
+      const earlyImageSearchPromise =
+        bestExtractedTitle && directImgCount < 4
+          ? searchProductImagesOnWeb(bestExtractedTitle, Math.max(2, 6 - directImgCount), isEditorial)
+          : Promise.resolve<string[]>([]);
 
       const prompt = [
         `Hãy phân tích chính xác nội dung từ nguồn đa nền tảng (${sourcePlatform.toUpperCase()}) và tạo trọn bộ dữ liệu sản xuất video ngắn 30 giây chuyên nghiệp:`,
@@ -1032,16 +1089,17 @@ async function createServer() {
         pageMeta.description ? `Mô tả nguồn: ${pageMeta.description}` : "",
         pageMeta.excerpt ? `Trích đoạn nội dung thực tế từ trang: ${pageMeta.excerpt}` : "",
         frameworkGuide,
+        `QUY TẮC BẮT BUỘC VỀ NGÔN NGỮ: 100% tiêu đề (name), mô tả (description), 3 ý chính (benefits), lời thoại (dialogue) và caption PHẢI VIẾT BẰNG TIẾNG VIỆT CÓ DẤU ĐẦY ĐỦ, chuẩn chính tả. TUYỆT ĐỐI không được để tiếng Việt không dấu ngay cả khi đường dẫn URL không có dấu.`,
         `Yêu cầu dữ liệu JSON trả về (TUYỆT ĐỐI bám sát đúng chủ đề/sản phẩm được gửi):`,
         isEditorial
-          ? `1. Thông tin nội dung: name (tiêu đề bản tin/tóm tắt cuốn hút), price (nhãn ngắn như "Bản tin 30s" hoặc "Tóm tắt 3 ý"), originalPrice (để trống ""), soldCount (ví dụ "Đang thịnh hành" hoặc "3 ý cốt lõi"), rating ("4.9"), reviewCount ("Cập nhật mới"), category (chủ đề), artVariant ("news" hoặc "summary"), description (tóm tắt bối cảnh 2 câu sắc nét), benefits (ĐÚNG 3 dữ kiện hoặc 3 ý cốt lõi quan trọng nhất).`
-          : `1. Thông tin sản phẩm: name (tên chuẩn), price (giá VNĐ), originalPrice (giá gốc), soldCount, rating, reviewCount, category, artVariant ("fashion"|"beauty"|"tech"|"home"|"baby"|"sports"), description (2 câu sát thực tế), benefits (ĐÚNG 3 lợi ích bán hàng mạnh nhất).`,
+          ? `1. Thông tin nội dung: name (tiêu đề bản tin/tóm tắt cuốn hút có dấu đầy đủ), price (nhãn ngắn như "Bản tin 30s" hoặc "Tóm tắt 3 ý"), originalPrice (để trống ""), soldCount (ví dụ "Đang thịnh hành" hoặc "3 ý cốt lõi"), rating ("4.9"), reviewCount ("Cập nhật mới"), category (chủ đề), artVariant ("news" hoặc "summary"), description (tóm tắt bối cảnh 2 câu sắc nét), benefits (ĐÚNG 3 dữ kiện hoặc 3 ý cốt lõi quan trọng nhất).`
+          : `1. Thông tin sản phẩm: name (tên chuẩn có dấu đầy đủ), price (giá VNĐ), originalPrice (giá gốc), soldCount, rating, reviewCount, category, artVariant ("fashion"|"beauty"|"tech"|"home"|"baby"|"sports"), description (2 câu sát thực tế), benefits (ĐÚNG 3 lợi ích bán hàng mạnh nhất).`,
         `2. Gợi ý cấu hình video tối ưu:`,
         `   - recommendedStyle: "${targetFormat}"`,
         `   - recommendedTone: chọn 1 trong: "Chân Thật - Gần Gũi" | "Bản Tin Chuyên Nghiệp" | "Hài Hước" | "Sang Trọng - Chuyên Nghiệp" | "Chốt Sale Mạnh Mẽ" | "Kể Chuyện Cuốn Hút"`,
         `   - recommendedVoice: "Giọng Nữ Miền Bắc" | "Giọng Nữ Miền Nam" | "Giọng Nam Miền Bắc" | "Giọng Nam Miền Nam"`,
         `   - recommendedAvatarName: chọn 1 trong 6 MC: "Linh Anh", "Minh Anh", "Thảo Nguyên", "Quốc Bảo", "Đức Huy", "Phương Chi"`,
-        `3. Kịch bản ĐÚNG 4 cảnh theo đúng khung cấu trúc ở trên, lời thoại tiếng Việt tự nhiên, nhịp đọc mượt 30 giây, không lặp câu.`,
+        `3. Kịch bản ĐÚNG 4 cảnh theo đúng khung cấu trúc ở trên, lời thoại tiếng Việt có dấu tự nhiên, nhịp đọc mượt 30 giây, không lặp câu.`,
         `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh, kèm caption đăng mạng xã hội và 6 hashtags phù hợp định dạng.`,
       ]
         .filter(Boolean)
@@ -1200,8 +1258,13 @@ async function createServer() {
       );
 
       let webImages = await earlyImageSearchPromise;
-      if (proxiedDirectImages.length + webImages.length < 6 && finalName) {
-        webImages = await searchProductImagesOnWeb(finalName, 6, isEditorial);
+      if (proxiedDirectImages.length + webImages.length < 4 && finalName) {
+        const extra = await searchProductImagesOnWeb(
+          finalName,
+          Math.max(2, 6 - proxiedDirectImages.length),
+          isEditorial
+        );
+        webImages = [...webImages, ...extra];
       }
       const verifiedImageUrls = Array.from(
         new Set([...proxiedDirectImages, ...webImages])
@@ -1367,6 +1430,12 @@ async function createServer() {
         `3 ý cốt lõi / lợi ích chính cần đưa vào kịch bản: ${benefitsText || "giá trị rõ ràng, dễ hiểu, đáng chú ý"}.`,
         body.description ? `Bối cảnh / mô tả chi tiết: ${body.description}.` : "",
         `Tông giọng kịch bản: ${toneLabel}.`,
+        body.previousHook
+          ? `YÊU CẦU LÀM MỚI KỊCH BẢN (phiên bản #${body.variationSeed || 2}): Hãy viết một góc tiếp cận MỚI HẲN và câu mở đầu (Hook) HOÀN TOÀN KHÁC với câu cũ này: "${body.previousHook.slice(
+              0,
+              140
+            )}". Thay đổi cách dẫn dắt, từ ngữ và nhịp câu để người xem thấy rõ sự khác biệt.`
+          : "",
         `Yêu cầu chất lượng biên kịch:`,
         `- Viết lời thoại tiếng Việt tự nhiên, nhịp câu sắc gọn để đọc thành tiếng thật hay, khớp hoàn hảo thời lượng ${duration} giây (~${Math.round(duration * 2.8)}–${Math.round(duration * 3.3)} từ tổng cộng).`,
         `- Không viết ký hiệu kỹ thuật thừa trong lời thoại (không ghi [nhạc], [cười], hay số cảnh bên trong dialogue).`,
@@ -1606,7 +1675,7 @@ async function createServer() {
         ttsCache.set(cacheKey, entry);
       };
 
-      // Attempt 1: Gemini 3.8 Flash Lite TTS (only if not in 429 cooldown and bounded to 4.5s)
+      // Attempt 1: Gemini 3.8 Flash Lite TTS (only if not in 429 cooldown and bounded to 8.5s)
       if (process.env.GEMINI_API_KEY && Date.now() >= geminiTtsCooldownUntil) {
         try {
           const { voice, style } = mapVoiceToGeminiSpeaker(safeVoiceLabel);
@@ -1644,7 +1713,7 @@ async function createServer() {
           });
 
           const timeoutErr = new Promise<never>((_resolve, reject) => {
-            setTimeout(() => reject(new Error("TTS_TIMEOUT")), 4500);
+            setTimeout(() => reject(new Error("TTS_TIMEOUT")), 3500);
           });
 
           const interaction = await Promise.race([geminiPromise, timeoutErr]);
@@ -1668,14 +1737,56 @@ async function createServer() {
             msg.includes("quota") ||
             msg.includes("TTS_TIMEOUT")
           ) {
-            // Pause Gemini TTS retries for 15 minutes when free-tier quota or upstream stall occurs
-            geminiTtsCooldownUntil = Date.now() + 15 * 60 * 1000;
+            // Brief 3-minute cooldown on quota exhaustion or stall so preview voice switching stays instant (~1s)
+            geminiTtsCooldownUntil = Date.now() + 3 * 60 * 1000;
           }
-          console.warn("[/api/tts] Gemini TTS unavailable, switching to fast Vietnamese fallback:", msg);
+          console.warn("[/api/tts] Gemini TTS unavailable, trying neural Vietnamese voice:", msg);
         }
       }
 
-      // Attempt 2: Ultra-fast Vietnamese MP3 synthesis fallback (~0.2s) so preview & video export always have crisp voice
+      // Attempt 2: Voice-aware Vietnamese Neural TTS (distinct Male BV075 vs Female BV074 voices!)
+      try {
+        const chunks = splitVietnameseTtsChunks(trimmedText, 175);
+        const neuralVoiceCode = safeVoiceLabel.includes("Nam")
+          ? "BV075_streaming"
+          : "BV074_streaming";
+        const chunkBuffers: Buffer[] = [];
+        for (const chunk of chunks) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6500);
+          try {
+            const resp = await fetch("https://ottsy.weilbyte.dev/api/generation", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ text: chunk, voice: neuralVoiceCode }),
+              signal: controller.signal,
+            });
+            if (!resp.ok) throw new Error(`Neural TTS HTTP ${resp.status}`);
+            const json = (await resp.json()) as { success?: boolean; data?: string | null };
+            if (!json.success || !json.data) throw new Error("Empty neural TTS payload");
+            const buf = Buffer.from(json.data, "base64");
+            if (buf.byteLength < 256) throw new Error("Tiny neural TTS payload");
+            chunkBuffers.push(buf);
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+        if (chunkBuffers.length > 0) {
+          const payload = {
+            audioBase64: Buffer.concat(chunkBuffers).toString("base64"),
+            mimeType: "audio/mpeg",
+            provider: safeVoiceLabel.includes("Nam") ? "neural-vi-male" : "neural-vi-female",
+          };
+          saveCache(payload);
+          res.json(payload);
+          return;
+        }
+      } catch (neuralErr: unknown) {
+        const msg = neuralErr instanceof Error ? neuralErr.message : String(neuralErr);
+        console.warn("[/api/tts] Neural fallback failed, switching to standard MP3:", msg);
+      }
+
+      // Attempt 3: Ultra-fast Vietnamese MP3 safety net (~0.2s)
       const fallbackAudio = await synthesizeVietnameseMp3Fallback(trimmedText);
       const payload = {
         ...fallbackAudio,

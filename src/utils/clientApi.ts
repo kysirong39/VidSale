@@ -48,7 +48,7 @@ export type ApiCallResult<T> =
 export async function postApiJson<T>(
   path: string,
   body: unknown,
-  timeoutMs = 24000
+  timeoutMs = 35000
 ): Promise<ApiCallResult<T>> {
   if (isLikelyStaticHost()) {
     return { ok: false, staticFallback: true };
@@ -68,17 +68,19 @@ export async function postApiJson<T>(
     const contentType = (res.headers.get("content-type") || "").toLowerCase();
     const isJson = contentType.includes("application/json");
 
+    // Only lock static-host mode on definitive static host responses (404/405 non-JSON),
+    // never on transient 502/503/504 gateway restarts!
     if ((res.status === 404 || res.status === 405) && !isJson) {
       detectedStaticHost = true;
       return { ok: false, staticFallback: true };
     }
 
     if (!isJson) {
-      if (!res.ok) {
-        detectedStaticHost = true;
-        return { ok: false, staticFallback: true };
-      }
-      return { ok: false, staticFallback: true };
+      return {
+        ok: false,
+        staticFallback: true,
+        error: `Máy chủ tạm gián đoạn (${res.status}).`,
+      };
     }
 
     const data = (await res.json()) as T & { error?: string };
@@ -266,7 +268,7 @@ function decodeTitleFromUrl(rawUrl: string): string | null {
 
     if (candidates[0]) {
       const cleaned = candidates[0]
-        .replace(/\.(html?|php|aspx?)$/i, "")
+        .replace(/\.(html?|php|aspx?|chn|ldo|vnn|tpo|gpo)$/i, "")
         .replace(/-i\.\d+\.\d+$/i, "")
         .replace(/-\d{5,}$/i, "")
         .replace(/-p\d+$/i, "")
@@ -976,30 +978,72 @@ async function extractTikTokInfoClient(rawUrl: string): Promise<{
   }
 }
 
-/**
- * Extracts real og:image / title / description / publisher from Facebook, Web articles, or E-commerce URLs
- * using CORS-friendly Microlink API (works natively on static GitHub Pages).
- */
-async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
+const VIETNAMESE_DIACRITIC_RE =
+  /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i;
+
+const COMMON_VI_SLUG_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\blan dau tien\b/gi, "Lần đầu tiên"],
+  [/\bdoanh nghiep\b/gi, "doanh nghiệp"],
+  [/\bviet nam\b/gi, "Việt Nam"],
+  [/\bdoanh thu\b/gi, "doanh thu"],
+  [/\btrieu ty dong\b/gi, "triệu tỷ đồng"],
+  [/\bnghin ty dong\b/gi, "nghìn tỷ đồng"],
+  [/\bty dong\b/gi, "tỷ đồng"],
+  [/\btrieu dong\b/gi, "triệu đồng"],
+  [/\bmoi ngay\b/gi, "mỗi ngày"],
+  [/\blai gan\b/gi, "lãi gần"],
+  [/\bdat doanh thu\b/gi, "đạt doanh thu"],
+  [/\bdat muc\b/gi, "đạt mức"],
+  [/\bloi nhuan\b/gi, "lợi nhuận"],
+  [/\btap doan\b/gi, "tập đoàn"],
+  [/\bngan sach\b/gi, "ngân sách"],
+  [/\bnha nuoc\b/gi, "nhà nước"],
+  [/\bthi truong\b/gi, "thị trường"],
+  [/\bchung khoan\b/gi, "chứng khoán"],
+  [/\bkinh te\b/gi, "kinh tế"],
+  [/\bcong nghe\b/gi, "công nghệ"],
+  [/\bsan pham\b/gi, "sản phẩm"],
+  [/\bkhach hang\b/gi, "khách hàng"],
+  [/\bnguoi dung\b/gi, "người dùng"],
+  [/\btang truong\b/gi, "tăng trưởng"],
+  [/\bvuot moc\b/gi, "vượt mốc"],
+  [/\bchinh thuc\b/gi, "chính thức"],
+  [/\bmoi nhat\b/gi, "mới nhất"],
+  [/\bhom nay\b/gi, "hôm nay"],
+  [/\bxu huong\b/gi, "xu hướng"],
+  [/\bthong tin\b/gi, "thông tin"],
+  [/\bhuong dan\b/gi, "hướng dẫn"],
+  [/\btom tat\b/gi, "tóm tắt"],
+  [/\bdanh gia\b/gi, "đánh giá"],
+  [/\bkhuyen mai\b/gi, "khuyến mãi"],
+  [/\bgia re\b/gi, "giá rẻ"],
+  [/\bchinh hang\b/gi, "chính hãng"],
+  [/\bcao cap\b/gi, "cao cấp"],
+];
+
+function polishUnaccentedVietnameseSlug(rawText: string): string {
+  if (!rawText || VIETNAMESE_DIACRITIC_RE.test(rawText)) return rawText;
+  let out = rawText;
+  for (const [pattern, replacement] of COMMON_VI_SLUG_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.charAt(0).toUpperCase() + out.slice(1);
+}
+
+async function queryMicrolinkOnce(
+  targetUrl: string,
+  timeoutMs: number
+): Promise<{
   title?: string;
   description?: string;
   author?: string;
   imageUrls: string[];
 }> {
-  const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-  if (isDirectImageUrl(normalized)) {
-    return { imageUrls: [normalized] };
-  }
-
-  if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalized)) {
-    return { imageUrls: [] };
-  }
-
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 4200);
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(
-      `https://api.microlink.io/?url=${encodeURIComponent(normalized)}`,
+      `https://api.microlink.io/?url=${encodeURIComponent(targetUrl)}`,
       { signal: controller.signal }
     );
     if (!resp.ok) return { imageUrls: [] };
@@ -1048,6 +1092,37 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
   } finally {
     window.clearTimeout(timer);
   }
+}
+
+/**
+ * Extracts real og:image / title / description / publisher from Facebook, Web articles, or E-commerce URLs
+ * using CORS-friendly Microlink API with desktop-URL retry (works natively on static GitHub Pages).
+ */
+async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
+  title?: string;
+  description?: string;
+  author?: string;
+  imageUrls: string[];
+}> {
+  const normalized = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+  if (isDirectImageUrl(normalized)) {
+    return { imageUrls: [normalized] };
+  }
+
+  if (!/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(normalized)) {
+    return { imageUrls: [] };
+  }
+
+  // Try canonical desktop URL in parallel if user pasted a mobile subdomain (e.g. m.cafef.vn -> cafef.vn)
+  const desktopVariant = normalized.replace(/^(https?:\/\/)m\./i, "$1");
+  const primaryRes = await queryMicrolinkOnce(normalized, 9500);
+  if (primaryRes.title || primaryRes.imageUrls.length > 0) {
+    return primaryRes;
+  }
+  if (desktopVariant !== normalized) {
+    return await queryMicrolinkOnce(desktopVariant, 8000);
+  }
+  return primaryRes;
 }
 
 const COMMERCIAL_SEARCH_ANGLES = [
@@ -1188,7 +1263,7 @@ export async function buildClientScannedProductAsync(
   const rawResolvedName =
     platformMeta.title ||
     linkMeta.title ||
-    urlDecodedName ||
+    (urlDecodedName ? polishUnaccentedVietnameseSlug(urlDecodedName) : undefined) ||
     (sourcePlatform === "youtube"
       ? "Tóm Tắt Video YouTube Nổi Bật"
       : sourcePlatform === "tiktok"
@@ -1200,7 +1275,10 @@ export async function buildClientScannedProductAsync(
             : "Sản Phẩm Hot Trend");
 
   const resolvedName = rawResolvedName
-    .replace(/\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí).*$/i, "")
+    .replace(
+      /\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí|CafeF|CafeBiz|Kenh14|Soha|VietnamNet|ZNews).*$/i,
+      ""
+    )
     .trim();
 
   const resolvedFormat: PrimaryVideoFormat =
@@ -1210,8 +1288,10 @@ export async function buildClientScannedProductAsync(
 
   const isEditorial = resolvedFormat === "news" || resolvedFormat === "summary";
   const profile = classifyContentProfile(resolvedName, resolvedFormat);
-  const sourceAuthor = platformMeta.author || linkMeta.author || (
-    sourcePlatform === "shopee"
+  const sourceAuthor =
+    platformMeta.author ||
+    linkMeta.author ||
+    (sourcePlatform === "shopee"
       ? "Shopee"
       : sourcePlatform === "tiktok"
         ? "TikTok"
@@ -1219,8 +1299,7 @@ export async function buildClientScannedProductAsync(
           ? "YouTube"
           : sourcePlatform === "facebook"
             ? "Facebook"
-            : undefined
-  );
+            : undefined);
 
   const directImages = Array.from(
     new Set([...platformMeta.imageUrls, ...linkMeta.imageUrls, ...(profile.bundledUrls || [])])
@@ -1242,6 +1321,17 @@ export async function buildClientScannedProductAsync(
         }.`
       : `${resolvedName} thuộc nhóm ${profile.category.toLowerCase()} đang được quan tâm với ${profile.soldCount} lượt bán và ${profile.rating} sao đánh giá.`);
 
+  // Weave real extracted article sentences into editorial takeaways when available
+  const extractedBenefits: [string, string, string] =
+    isEditorial && linkMeta.description && linkMeta.description.length > 24
+      ? [
+          linkMeta.description.split(/[.;]/)[0]?.trim() || profile.benefits[0],
+          linkMeta.description.split(/[.;]/)[1]?.trim() ||
+            `Diễn biến đáng chú ý được ghi nhận từ ${sourceAuthor || "bản tin gốc"}`,
+          profile.benefits[2],
+        ]
+      : profile.benefits;
+
   const script = buildClientGeneratedScript({
     productName: resolvedName,
     price: profile.price,
@@ -1251,7 +1341,7 @@ export async function buildClientScannedProductAsync(
     description: cleanDesc,
     sourcePlatform,
     sourceAuthor,
-    benefits: profile.benefits,
+    benefits: extractedBenefits,
     style: resolvedFormat,
     duration: 30,
     tone: profile.recommendedTone,
@@ -1271,7 +1361,7 @@ export async function buildClientScannedProductAsync(
     category: profile.category,
     artVariant: profile.artVariant,
     description: cleanDesc,
-    benefits: profile.benefits,
+    benefits: extractedBenefits,
     imageLabels: profile.imageLabels,
     verifiedImageUrls,
     recommendedStyle: resolvedFormat,

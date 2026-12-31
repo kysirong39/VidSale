@@ -479,6 +479,8 @@ export default function App() {
         tone: styleConfig.tone,
         avatarName: activeAvatar.name,
         voiceLabel: avatarConfig.voice,
+        variationSeed: generationVersion + 1,
+        previousHook: scenes[0]?.dialogue?.trim() || undefined,
       });
 
       let data: GenerateApiPayload;
@@ -498,7 +500,7 @@ export default function App() {
           style: styleConfig.style,
           duration: styleConfig.duration,
           tone: styleConfig.tone,
-          variationSeed: generationVersion,
+          variationSeed: generationVersion + 1,
         });
       } else {
         const errMsg = !apiRes.ok
@@ -593,9 +595,22 @@ export default function App() {
   };
 
   const handleChangeVoiceInStep4 = (nextVoice: VoiceOption) => {
-    setAvatarConfig((prev) => ({ ...prev, voice: nextVoice }));
+    const targetGender = nextVoice.includes("Nam") ? "Nam" : "Nữ";
+    const matchedAvatar =
+      avatars.find((a) => a.voice === nextVoice) ||
+      avatars.find((a) => a.gender === targetGender);
+
+    setAvatarConfig((prev) => {
+      const currentAv = avatars.find((a) => a.id === prev.avatarId);
+      const shouldSwitchAvatar = Boolean(matchedAvatar && currentAv?.gender !== targetGender);
+      return {
+        ...prev,
+        voice: nextVoice,
+        avatarId: shouldSwitchAvatar && matchedAvatar ? matchedAvatar.id : prev.avatarId,
+      };
+    });
     setScenes((prev) => prev.map((s) => ({ ...s, voice: nextVoice })));
-    showToast(`Đã chuyển sang ${nextVoice}`);
+    showToast(`Đã cập nhật sang ${nextVoice} — đang phát thử trên video!`);
   };
 
   // Persist current video into My Videos (LocalStorage)

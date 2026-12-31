@@ -123,6 +123,8 @@ export function VideoPreview({
   const [exportProgress, setExportProgress] = useState(0);
   const [exportStatusText, setExportStatusText] = useState("");
   const [exportError, setExportError] = useState<string | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState<string | null>(null);
+  const [replayTick, setReplayTick] = useState(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoElRef = useRef<HTMLVideoElement | null>(null);
@@ -134,6 +136,19 @@ export function VideoPreview({
   const rafRef = useRef<number | null>(null);
   const bgmCtxRef = useRef<AudioContext | null>(null);
   const bgmHandleRef = useRef<BgmHandle | null>(null);
+  const autoPlayAfterRegenRef = useRef(false);
+  const refreshNoticeTimerRef = useRef<number | null>(null);
+  const prevGenerationVersionRef = useRef(generationVersion);
+
+  const flashRefreshNotice = useCallback((msg: string) => {
+    setRefreshNotice(msg);
+    if (refreshNoticeTimerRef.current !== null) {
+      window.clearTimeout(refreshNoticeTimerRef.current);
+    }
+    refreshNoticeTimerRef.current = window.setTimeout(() => {
+      setRefreshNotice((curr) => (curr === msg ? null : curr));
+    }, 3200);
+  }, []);
 
   const formatId = normalizeVideoFormat(styleConfig.style);
   const formatSpec = getVideoFormatSpec(formatId);
@@ -287,17 +302,41 @@ export function VideoPreview({
     [voice, readingSpeed]
   );
 
-  // Prefetch Scene 1 audio right after AI scan / video generation finishes so Play starts immediately
+  // Stop playback cleanly whenever a new script is actively generating
   useEffect(() => {
-    if (generationVersion > 0 && scenes[0]?.dialogue?.trim()) {
+    if (isGenerating) {
+      if (isPlaying) {
+        autoPlayAfterRegenRef.current = true;
+      }
       stopAudio();
       stopBgm();
       setIsPlaying(false);
+    }
+  }, [isGenerating]);
+
+  // Refresh preview & auto-replay cleanly when AI scan or script regeneration finishes
+  useEffect(() => {
+    const versionChanged = generationVersion !== prevGenerationVersionRef.current;
+    prevGenerationVersionRef.current = generationVersion;
+    if (generationVersion > 0 && versionChanged && scenes[0]?.dialogue?.trim()) {
+      stopAudio();
+      stopBgm();
       setSceneProgress(0);
       setSpeechProgress(0);
       setAudioError(null);
       onSelectSceneIndex(0);
       fetchSceneAudioUrl(scenes[0]).catch(() => {});
+
+      if (autoPlayAfterRegenRef.current) {
+        autoPlayAfterRegenRef.current = false;
+        flashRefreshNotice("Đã cập nhật kịch bản mới — đang phát từ Cảnh 1");
+        setIsMuted(false);
+        setIsPlaying(true);
+        setReplayTick((t) => t + 1);
+      } else {
+        setIsPlaying(false);
+        flashRefreshNotice("Đã cập nhật kịch bản mới");
+      }
     }
   }, [generationVersion]);
 
@@ -436,7 +475,17 @@ export function VideoPreview({
     return () => {
       stopAudio();
     };
-  }, [isPlaying, safeIndex, currentScene?.id, currentScene?.dialogue, currentScene?.voice, isMuted, readingSpeed]);
+  }, [
+    isPlaying,
+    safeIndex,
+    currentScene?.id,
+    currentScene?.dialogue,
+    currentScene?.voice,
+    voice,
+    isMuted,
+    readingSpeed,
+    replayTick,
+  ]);
 
   useEffect(() => {
     if (!videoElRef.current) return;
@@ -540,6 +589,7 @@ export function VideoPreview({
     setAudioError(null);
     unlockAudioElement();
     setIsPlaying(true);
+    setReplayTick((t) => t + 1);
   };
 
   const jumpToScene = (index: number) => {
@@ -676,8 +726,8 @@ export function VideoPreview({
           <p className="text-xs text-zinc-400">
             {isTikTokSim
               ? "Đang mô phỏng giao diện TikTok (nút tim/share không dính vào file video)"
-              : `${formatSpec.shortName} · ${styleConfig.aspectRatio}${
-                  bgmMood !== "none" ? " · Có nhạc nền" : ""
+              : `${formatSpec.shortName} · ${styleConfig.aspectRatio} · ${voice}${
+                  bgmMood !== "none" ? " · Nhạc nền" : ""
                 }`}
           </p>
         </div>
@@ -1014,32 +1064,58 @@ export function VideoPreview({
             </>
           )}
 
-          {/* Center Play / Loading Overlay */}
-          <div
-            className={`pointer-events-none absolute left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 transition-opacity duration-200 ${
-              isPlaying && !isLoadingAudio ? "opacity-0 group-hover:opacity-100" : "opacity-100"
-            }`}
-          >
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md border border-white/20 shadow-xl">
-              {isLoadingAudio ? (
+          {/* Brief Update Confirmation Banner (after voice change or script regeneration) */}
+          {refreshNotice && !isGenerating && (
+            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-40 max-w-[90%] rounded-full border border-emerald-400/40 bg-emerald-950/90 px-3 py-1 text-[11px] font-semibold text-emerald-200 backdrop-blur-md shadow-lg truncate">
+              {refreshNotice}
+            </div>
+          )}
+
+          {/* Full-Stage Regenerating Overlay (Visible right inside video on mobile & desktop!) */}
+          {isGenerating && (
+            <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/78 backdrop-blur-sm px-6 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-full border border-[#7C3AED]/50 bg-[#7C3AED]/20">
                 <Loader2 className="h-6 w-6 animate-spin text-[#FACC15]" />
-              ) : isPlaying ? (
-                <Pause className="h-6 w-6 fill-white" />
-              ) : (
-                <Play className="h-6 w-6 fill-[#FACC15] text-[#FACC15] ml-0.5" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-extrabold text-white">
+                  Đang tạo lại kịch bản mới...
+                </p>
+                <p className="text-[11px] text-zinc-300">
+                  Video sẽ tự động làm mới &amp; phát lại ngay khi hoàn tất
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Center Play / Loading Overlay */}
+          {!isGenerating && (
+            <div
+              className={`pointer-events-none absolute left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2 transition-opacity duration-200 ${
+                isPlaying && !isLoadingAudio ? "opacity-0 group-hover:opacity-100" : "opacity-100"
+              }`}
+            >
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-white backdrop-blur-md border border-white/20 shadow-xl">
+                {isLoadingAudio ? (
+                  <Loader2 className="h-6 w-6 animate-spin text-[#FACC15]" />
+                ) : isPlaying ? (
+                  <Pause className="h-6 w-6 fill-white" />
+                ) : (
+                  <Play className="h-6 w-6 fill-[#FACC15] text-[#FACC15] ml-0.5" />
+                )}
+              </div>
+              {!isPlaying && !isLoadingAudio && (
+                <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
+                  Bấm để xem & nghe giọng AI
+                </span>
+              )}
+              {isLoadingAudio && (
+                <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] backdrop-blur-sm">
+                  Đang tải {voice}...
+                </span>
               )}
             </div>
-            {!isPlaying && !isLoadingAudio && (
-              <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
-                Bấm để xem & nghe giọng AI
-              </span>
-            )}
-            {isLoadingAudio && (
-              <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] backdrop-blur-sm">
-                Đang tải giọng đọc AI...
-              </span>
-            )}
-          </div>
+          )}
 
           {/* Interactive Progress Bar at Bottom Edge */}
           <div
@@ -1206,12 +1282,19 @@ export function VideoPreview({
             {onRegenerateScript && (
               <button
                 type="button"
-                onClick={onRegenerateScript}
+                onClick={() => {
+                  unlockAudioElement();
+                  autoPlayAfterRegenRef.current = true;
+                  stopAudio();
+                  stopBgm();
+                  setIsPlaying(false);
+                  onRegenerateScript();
+                }}
                 disabled={isGenerating}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2D2D3B] bg-[#181820] px-3 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isGenerating ? "animate-spin" : ""}`} />
-                <span>Tạo Lại Kịch Bản</span>
+                <span>{isGenerating ? "Đang tạo lại..." : "Tạo Lại Kịch Bản"}</span>
               </button>
             )}
 
@@ -1262,8 +1345,17 @@ export function VideoPreview({
                     key={v}
                     type="button"
                     onClick={() => {
+                      unlockAudioElement();
+                      stopAudio();
+                      setSceneProgress(0);
+                      setSpeechProgress(0);
+                      setAudioError(null);
                       onChangeVoice(v);
                       setShowVoicePicker(false);
+                      flashRefreshNotice(`Đang phát: ${v}`);
+                      setIsMuted(false);
+                      setIsPlaying(true);
+                      setReplayTick((t) => t + 1);
                     }}
                     className={`rounded-lg border px-2.5 py-2 text-xs font-medium text-left transition-colors cursor-pointer ${
                       voice === v
