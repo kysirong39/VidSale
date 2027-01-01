@@ -1,8 +1,9 @@
 /**
- * Normalizes Vietnamese bank names, financial acronyms, and common foreign brand names
+ * Normalizes Vietnamese bank names, dates, financial/crypto acronyms, and common foreign brand names
  * into natural Vietnamese phonetic pronunciation ONLY for TTS audio synthesis.
  * On-screen subtitles and script text remain untouched with authentic spelling.
  */
+import { restoreVietnameseDiacritics } from "./vietnameseText";
 
 interface PronunciationRule {
   pattern: RegExp;
@@ -10,6 +11,32 @@ interface PronunciationRule {
 }
 
 const VIETNAMESE_TTS_PRONUNCIATION_RULES: PronunciationRule[] = [
+  // Vietnamese dates: 01/01/2027 -> ngày 1 tháng 1 năm 2027; (1/1) -> mùng 1 tháng 1
+  {
+    pattern: /\b0?([1-9]|[12]\d|3[01])\/0?([1-9]|1[0-2])\/(19\d{2}|20\d{2})\b/g,
+    replacement: "ngày $1 tháng $2 năm $3",
+  },
+  {
+    pattern: /\(\s*0?1\/0?([1-9]|1[0-2])\s*\)/g,
+    replacement: " mùng 1 tháng $1 ",
+  },
+  {
+    pattern: /\(\s*0?([2-9]|[12]\d|3[01])\/0?([1-9]|1[0-2])\s*\)/g,
+    replacement: " ngày $1 tháng $2 ",
+  },
+  {
+    pattern: /\b(ngày|từ|đến|hôm nay|sáng|chiều|tối)\s+0?1\/0?([1-9]|1[0-2])\b/gi,
+    replacement: "$1 mùng 1 tháng $2",
+  },
+  {
+    pattern: /\b(ngày|từ|đến|hôm nay|sáng|chiều|tối)\s+0?([2-9]|[12]\d|3[01])\/0?([1-9]|1[0-2])\b/gi,
+    replacement: "$1 $2 tháng $3",
+  },
+  {
+    pattern: /(?<!\d)0?1\/0?([1-9]|1[0-2])(?!\d|\/)/g,
+    replacement: "mùng 1 tháng $1",
+  },
+
   // Major Vietnamese Commercial & State-Owned Banks (longer / compound names first!)
   { pattern: /\bVietcombank\b/gi, replacement: "Việt com băng" },
   { pattern: /\bTechcombank\b/gi, replacement: "Tếch com băng" },
@@ -58,12 +85,27 @@ const VIETNAMESE_TTS_PRONUNCIATION_RULES: PronunciationRule[] = [
   { pattern: /\bUOB\b/g, replacement: "U ô bê" },
   { pattern: /\bMB\b/g, replacement: "Mờ bê" },
   { pattern: /\bNHNN\b/g, replacement: "Ngân hàng Nhà nước" },
+  { pattern: /\bUBCKNN\b/g, replacement: "Ủy ban Chứng khoán Nhà nước" },
+  { pattern: /\bTP\.?\s*HCM\b|\bTPHCM\b/gi, replacement: "Thành phố Hồ Chí Minh" },
 
-  // Finance, Economy & Corporate Names frequently appearing in Vietnamese News
+  // Crypto, Blockchain, Finance & Corporate Names frequently appearing in Vietnamese News
   { pattern: /\bVN-?Index\b/gi, replacement: "Vê en in đếch" },
   { pattern: /\bHNX-?Index\b/gi, replacement: "Hát en ích in đếch" },
   { pattern: /\bHOSE\b/g, replacement: "Hô xê" },
+  { pattern: /(?<![A-Za-zÀ-ỹ])VNĐ(?![A-Za-zÀ-ỹ])|\bVND\b/g, replacement: "Việt Nam đồng" },
   { pattern: /\bUSD\b/g, replacement: "đô la Mỹ" },
+  { pattern: /\bUSDT\b/g, replacement: "U ét đê tê" },
+  { pattern: /\bUSDC\b/g, replacement: "U ét đê xê" },
+  { pattern: /\bBitcoin\b/gi, replacement: "Bít coi" },
+  { pattern: /\bEthereum\b/gi, replacement: "Ê thê ri um" },
+  { pattern: /\bBlockchain\b/gi, replacement: "bờ lốc chen" },
+  { pattern: /\bCrypto\b/gi, replacement: "cờ ríp tô" },
+  { pattern: /\bStablecoin\b/gi, replacement: "xờ tây bồ coi" },
+  { pattern: /\bKYC\b/g, replacement: "ca y xê" },
+  { pattern: /\bAML\b/g, replacement: "ây em eo" },
+  { pattern: /\bP2P\b/gi, replacement: "pê hai pê" },
+  { pattern: /\bDeFi\b/gi, replacement: "đi phai" },
+  { pattern: /\bNFT\b/g, replacement: "en ép ti" },
   { pattern: /\bGDP\b/g, replacement: "Gê đê pê" },
   { pattern: /\bFDI\b/g, replacement: "Ép đê i" },
   { pattern: /\bIPO\b/g, replacement: "Ai pi ô" },
@@ -71,6 +113,7 @@ const VIETNAMESE_TTS_PRONUNCIATION_RULES: PronunciationRule[] = [
   { pattern: /\bCEO\b/g, replacement: "Xi i ô" },
   { pattern: /\bAI\b/g, replacement: "Ây ai" },
   { pattern: /\bVTV\b/g, replacement: "Vê tê vê" },
+  { pattern: /\bVOV\b/g, replacement: "Vê ô vê" },
   { pattern: /\bPetrovietnam\b/gi, replacement: "Pê trô Việt Nam" },
   { pattern: /\bVingroup\b/gi, replacement: "Vin gờ rúp" },
   { pattern: /\bVinFast\b/gi, replacement: "Vin phát" },
@@ -78,18 +121,21 @@ const VIETNAMESE_TTS_PRONUNCIATION_RULES: PronunciationRule[] = [
   { pattern: /\bFPT\b/g, replacement: "Ép pê tê" },
   { pattern: /\bVNPT\b/g, replacement: "Vê en pê tê" },
   { pattern: /\bCafeF\b/gi, replacement: "Ca phê ép" },
+  { pattern: /\bCafeBiz\b/gi, replacement: "Ca phê bít" },
+  { pattern: /\bVnExpress\b/gi, replacement: "Vê en ích pờ rét" },
   { pattern: /\bShopee\b/gi, replacement: "Sóp pi" },
   { pattern: /\bTikTok\b/gi, replacement: "Tích tốc" },
   { pattern: /\bYouTube\b/gi, replacement: "Diu túp" },
   { pattern: /\bFacebook\b/gi, replacement: "Phây búc" },
   { pattern: /\b5G\b/g, replacement: "năm gờ" },
   { pattern: /\b4G\b/g, replacement: "bốn gờ" },
-  // Generic trailing "Bank" if any other bank name ends in Bank (e.g. "Cake Bank" -> "Cake băng")
+  // Generic trailing "Bank" if any other bank name ends in Bank
   { pattern: /\bBank\b/g, replacement: "băng" },
 ];
 
 export function normalizeVietnameseTtsText(rawText: string): string {
-  let out = rawText.trim();
+  // Final safety net: if any unaccented Vietnamese phrase ever reaches TTS, restore diacritics first
+  let out = restoreVietnameseDiacritics(rawText.trim());
   if (!out) return "";
 
   for (const rule of VIETNAMESE_TTS_PRONUNCIATION_RULES) {

@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   BookOpen,
   Download,
-  Film,
   Heart,
   Loader2,
   MessageCircle,
@@ -12,7 +11,6 @@ import {
   Newspaper,
   Pause,
   Play,
-  Plus,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -51,6 +49,7 @@ import {
   synthesizeVietnameseTtsClient,
 } from "../utils/clientApi";
 import { AvatarVisual, ProductVisual } from "./VisualAsset";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface VideoPreviewProps {
   product: ProductInfo;
@@ -110,6 +109,7 @@ export function VideoPreview({
   onVideoDownloaded,
   onStartNewVideo,
 }: VideoPreviewProps) {
+  const { tr } = useLanguage();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -164,21 +164,26 @@ export function VideoPreview({
   const safeIndex = Math.min(activeSceneIndex, Math.max(scenes.length - 1, 0));
   const currentScene = scenes[safeIndex] || scenes[0];
 
+  const [measuredAudioDurs, setMeasuredAudioDurs] = useState<Record<string, number>>({});
+  const sceneHoldTimerRef = useRef<number | null>(null);
+
   const sceneDurations = useMemo(() => {
     const minTotalSec = Math.max(60, styleConfig.duration || 60);
-    const raw = scenes.map((s) =>
-      parseSceneDurationSeconds(
+    const raw = scenes.map((s) => {
+      const parsed = parseSceneDurationSeconds(
         s.timeRange,
-        Math.max(8, Math.round(minTotalSec / Math.max(scenes.length, 1)))
-      )
-    );
+        Math.max(10, Math.round(minTotalSec / Math.max(scenes.length, 1)))
+      );
+      const measured = measuredAudioDurs[s.id];
+      return measured && Number.isFinite(measured) ? Math.max(parsed, Math.ceil(measured)) : parsed;
+    });
     const sum = raw.reduce((acc, d) => acc + d, 0);
     if (sum > 0 && sum < minTotalSec) {
       const scale = minTotalSec / sum;
-      return raw.map((d) => Math.max(5, Math.round(d * scale)));
+      return raw.map((d) => Math.max(6, Math.round(d * scale)));
     }
     return raw;
-  }, [scenes, styleConfig.duration]);
+  }, [scenes, styleConfig.duration, measuredAudioDurs]);
 
   const totalDuration = useMemo(
     () => Math.max(sceneDurations.reduce((acc, d) => acc + d, 0), 60),
@@ -187,7 +192,7 @@ export function VideoPreview({
 
   const elapsedSec = useMemo(() => {
     const before = sceneDurations.slice(0, safeIndex).reduce((a, b) => a + b, 0);
-    const currentDur = sceneDurations[safeIndex] || 5;
+    const currentDur = sceneDurations[safeIndex] || 10;
     return Math.min(totalDuration, before + sceneProgress * currentDur);
   }, [sceneDurations, safeIndex, sceneProgress, totalDuration]);
 
@@ -202,6 +207,10 @@ export function VideoPreview({
     if (fallbackTimerRef.current !== null) {
       window.clearInterval(fallbackTimerRef.current);
       fallbackTimerRef.current = null;
+    }
+    if (sceneHoldTimerRef.current !== null) {
+      window.clearTimeout(sceneHoldTimerRef.current);
+      sceneHoldTimerRef.current = null;
     }
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
@@ -399,7 +408,7 @@ export function VideoPreview({
     }
 
     const playbackRate =
-      readingSpeed === "fast" ? 1.16 : readingSpeed === "slow" ? 0.92 : 1.04;
+      readingSpeed === "fast" ? 1.1 : readingSpeed === "slow" ? 0.88 : 0.98;
 
     const speakWithBrowserFallback = (text: string, durSec: number) => {
       speakWithBrowserSpeech(text, currentScene.voice || voice, readingSpeed);
@@ -429,10 +438,25 @@ export function VideoPreview({
         setSceneProgress(0);
         setSpeechProgress(0);
 
+        const targetSceneSec = sceneDurations[safeIndex] || 10;
+        const sceneStartWallMs = Date.now();
+        let recordedDuration = false;
+
         const syncFromAudio = () => {
           if (playTokenRef.current !== token) return;
           if (audio.duration && Number.isFinite(audio.duration) && audio.duration > 0) {
-            setSceneProgress(Math.min(1, audio.currentTime / audio.duration));
+            const realAudioSec = audio.duration / playbackRate;
+            if (!recordedDuration) {
+              recordedDuration = true;
+              setMeasuredAudioDurs((prev) =>
+                prev[currentScene.id] === realAudioSec
+                  ? prev
+                  : { ...prev, [currentScene.id]: realAudioSec }
+              );
+            }
+            const effectiveSceneSec = Math.max(targetSceneSec, realAudioSec);
+            const realElapsedSec = audio.currentTime / playbackRate;
+            setSceneProgress(Math.min(1, realElapsedSec / effectiveSceneSec));
             setSpeechProgress(computeSyncedSpeechProgress(audio.currentTime, audio.duration));
           }
         };
@@ -449,14 +473,33 @@ export function VideoPreview({
 
         audio.onended = () => {
           if (playTokenRef.current !== token) return;
-          clearFallbackTimer();
-          advanceFromScene(safeIndex);
+          setSpeechProgress(1);
+          const elapsedWallSec = (Date.now() - sceneStartWallMs) / 1000;
+          const remainingSec = Math.min(2.2, Math.max(0, targetSceneSec - elapsedWallSec));
+          if (remainingSec > 0.15) {
+            // Smoothly hold final subtitle/frame briefly if TTS ended slightly ahead of scene target
+            const holdStartMs = Date.now();
+            const holdTotalMs = remainingSec * 1000;
+            const startProg = Math.min(0.95, elapsedWallSec / Math.max(1, targetSceneSec));
+            fallbackTimerRef.current = window.setInterval(() => {
+              if (playTokenRef.current !== token) return;
+              const hp = Math.min(1, (Date.now() - holdStartMs) / holdTotalMs);
+              setSceneProgress(startProg + (1 - startProg) * hp);
+              if (hp >= 1) {
+                clearFallbackTimer();
+                advanceFromScene(safeIndex);
+              }
+            }, 45);
+          } else {
+            clearFallbackTimer();
+            advanceFromScene(safeIndex);
+          }
         };
 
         audio.onerror = () => {
           if (playTokenRef.current !== token) return;
           setIsLoadingAudio(false);
-          speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 5);
+          speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 10);
         };
 
         setIsLoadingAudio(false);
@@ -658,8 +701,8 @@ export function VideoPreview({
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
   };
 
-  const subtitleMaxChars = isLandscape ? 42 : isSquare ? 34 : isTikTokSim ? 23 : 29;
-  const subtitleMaxWords = isLandscape ? 8 : isSquare ? 7 : isTikTokSim ? 5 : 6;
+  const subtitleMaxChars = isLandscape ? 82 : isSquare ? 62 : isTikTokSim ? 44 : 56;
+  const subtitleMaxWords = isLandscape ? 15 : isSquare ? 12 : isTikTokSim ? 9 : 11;
 
   const subtitleSegments = useMemo(
     () =>
@@ -676,13 +719,23 @@ export function VideoPreview({
     [subtitleSegments, speechProgress, isPlaying]
   );
 
-  const activeSegmentTextLen = activeSubtitle.segment?.text.length || 0;
-  const subtitleFontClass =
-    activeSegmentTextLen > 34
-      ? "text-[11px]"
-      : activeSegmentTextLen > 24
-        ? "text-[12px]"
-        : "text-[13px]";
+  const longestSubLineLen = useMemo(() => {
+    if (!activeSubtitle.segment) return 0;
+    return activeSubtitle.segment.lines.reduce((max, wordIndices) => {
+      const len = wordIndices.map((idx) => activeSubtitle.segment!.words[idx]?.text || "").join(" ").length;
+      return Math.max(max, len);
+    }, 0);
+  }, [activeSubtitle.segment]);
+
+  const subtitleFontClass = isLandscape
+    ? longestSubLineLen > 38
+      ? "text-[13px]"
+      : "text-[14px]"
+    : longestSubLineLen > 30
+      ? "text-[11.5px]"
+      : longestSubLineLen > 22
+        ? "text-[12.5px]"
+        : "text-[13.5px]";
 
   // Dynamic container sizing for 9:16, 1:1, and 16:9
   const frameOuterWidthClass = isLandscape
@@ -703,13 +756,9 @@ export function VideoPreview({
       ? "max-w-[384px]"
       : "max-w-[332px]";
 
-  const kenBurnsTransform = isPlaying
-    ? safeIndex % 2 === 0
-      ? "scale(1.045) translate3d(0, -1%, 0)"
-      : "scale(1.01) translate3d(0, 0, 0)"
-    : safeIndex % 2 === 0
-      ? "scale(1)"
-      : "scale(1.04)";
+  // Dead-center, ultra-subtle uniform zoom (never off-center, never over-zoomed!)
+  const kenBurnsTransform = isPlaying ? "scale(1.02)" : "scale(1)";
+  const heroStageAspect = isLandscape ? 1.77 : isSquare ? 1.33 : 1.2;
 
   const hasMeaningfulPrice =
     !isEditorial &&
@@ -729,12 +778,17 @@ export function VideoPreview({
       {/* Header + Clean Export vs TikTok Safe-Zone Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-bold text-white">Preview Video Trực Tiếp</h2>
+          <h2 className="text-sm font-bold text-white">
+            {tr("Preview Video Trực Tiếp", "Live Video Preview")}
+          </h2>
           <p className="text-xs text-zinc-400">
             {isTikTokSim
-              ? "Đang mô phỏng giao diện TikTok (nút tim/share không dính vào file video)"
+              ? tr(
+                  "Đang mô phỏng giao diện TikTok (nút tim/share không dính vào file video)",
+                  "Simulating TikTok UI (overlay buttons are excluded from exported MP4)"
+                )
               : `${formatSpec.shortName} · ${styleConfig.aspectRatio} · ${voice}${
-                  bgmMood !== "none" ? " · Nhạc nền" : ""
+                  bgmMood !== "none" ? tr(" · Nhạc nền", " · BGM") : ""
                 }`}
           </p>
         </div>
@@ -749,7 +803,7 @@ export function VideoPreview({
               }`}
             >
               <Video className="h-3 w-3" />
-              <span>Video Sạch</span>
+              <span>{tr("Video Sạch", "Clean Video")}</span>
             </button>
             <button
               type="button"
@@ -759,7 +813,7 @@ export function VideoPreview({
               }`}
             >
               <Smartphone className="h-3 w-3" />
-              <span>Mô phỏng TikTok</span>
+              <span>{tr("Mô phỏng TikTok", "TikTok Mockup")}</span>
             </button>
           </div>
         )}
@@ -836,21 +890,25 @@ export function VideoPreview({
                 <div className="flex items-center gap-0.5 rounded-md bg-black/60 px-2 py-1 text-[10px] font-extrabold tracking-tight backdrop-blur-sm">
                   <span className="text-[#A78BFA]">Vid</span>
                   <span className="text-[#F472B6]">Sale</span>
-                  <Zap className="h-2.5 w-2.5 fill-[#FACC15] text-[#FACC15]" />
+                  <Zap className="h-2.5 w-2.5 ml-0.5 fill-[#FACC15] text-[#FACC15]" />
                 </div>
               )}
             </div>
           </div>
 
-          {/* CENTER HERO MEDIA STAGE */}
+          {/* CENTER HERO MEDIA STAGE (Dead-center, full-fit balanced frame — zero misalignment, zero over-zoom) */}
           <div
             className={`relative z-10 flex-1 flex flex-col items-center justify-center min-h-0 ${
-              isLandscape ? "px-6 py-1.5" : "px-3.5 py-2.5"
+              isLandscape ? "px-6 py-1.5" : "px-3 py-2"
             }`}
           >
             <div
-              className={`relative w-full h-full overflow-hidden rounded-2xl border border-white/12 bg-[#111118] shadow-[0_18px_40px_rgba(0,0,0,0.65)] ${
-                isPortrait ? "max-h-[300px]" : ""
+              className={`relative w-full overflow-hidden rounded-2xl border border-white/14 bg-[#0E0E15] shadow-[0_18px_40px_rgba(0,0,0,0.65)] ${
+                isPortrait
+                  ? "aspect-[6/5] max-h-[290px]"
+                  : isSquare
+                    ? "aspect-[4/3] max-h-[235px]"
+                    : "h-full"
               }`}
             >
               {currentScene?.isUserRealClip && currentScene.realClipUrl ? (
@@ -860,12 +918,12 @@ export function VideoPreview({
                   muted
                   loop
                   playsInline
-                  className="h-full w-full object-cover"
+                  className="h-full w-full object-cover object-center"
                 />
               ) : (
                 <div
                   key={`${currentScene?.id}-${isPlaying ? "play" : "idle"}`}
-                  className="h-full w-full transition-transform duration-[4500ms] ease-out"
+                  className="h-full w-full origin-center transition-transform duration-[6000ms] ease-out"
                   style={{ transform: kenBurnsTransform }}
                 >
                   <ProductVisual
@@ -874,7 +932,8 @@ export function VideoPreview({
                     accentHex={currentImage?.accentHex}
                     alt={currentImage?.label || product.name}
                     label={currentImage?.label}
-                    fit="studio"
+                    fit="smart"
+                    stageAspect={heroStageAspect}
                     className="h-full w-full"
                   />
                 </div>
@@ -936,19 +995,19 @@ export function VideoPreview({
             </div>
           </div>
 
-          {/* LOWER-THIRD SINGLE-LINE DYNAMIC SUBTITLE (3 Styles: highlight, broadcast, minimal) */}
+          {/* LOWER-THIRD 2-LINE LIVE SCRIPT SUBTITLE (Synced word-by-word with voiceover, zero clipping) */}
           <div
             className={`relative z-20 px-3 ${
-              isTikTokSim ? "pr-14 pb-24" : isLandscape ? "pb-4" : "pb-5"
+              isTikTokSim ? "pr-14 pb-24" : isLandscape ? "pb-3.5" : "pb-5"
             }`}
           >
             <div
               className={
                 captionStyle === "broadcast"
-                  ? "flex items-center justify-center rounded-lg bg-[#0B0F1A]/92 border-l-4 px-3 py-2 backdrop-blur-md border border-white/15 shadow-lg min-h-[38px] overflow-hidden"
+                  ? "flex flex-col items-center justify-center rounded-xl bg-[#090D18]/92 border-l-4 px-3 py-2.5 backdrop-blur-md border border-white/15 shadow-xl min-h-[56px]"
                   : captionStyle === "minimal"
-                    ? "flex items-center justify-center px-2 py-1.5 min-h-[34px] overflow-hidden"
-                    : "flex items-center justify-center rounded-xl bg-black/82 px-3 py-2.5 backdrop-blur-md border border-white/12 shadow-lg min-h-[40px] overflow-hidden"
+                    ? "flex flex-col items-center justify-center rounded-xl bg-black/70 px-3 py-2 backdrop-blur-md border border-white/10 shadow-lg min-h-[52px]"
+                    : "flex flex-col items-center justify-center rounded-xl bg-black/86 px-3 py-2.5 backdrop-blur-md border border-white/15 shadow-xl min-h-[58px]"
               }
               style={
                 captionStyle === "broadcast"
@@ -957,35 +1016,46 @@ export function VideoPreview({
               }
             >
               {activeSubtitle.segment ? (
-                <p
+                <div
                   key={`${currentScene?.id}-seg-${activeSubtitle.segmentIndex}`}
-                  className={`${subtitleFontClass} font-extrabold leading-none text-center whitespace-nowrap truncate tracking-[-0.01em] ${
-                    captionStyle === "minimal"
-                      ? "[text-shadow:0_2px_8px_rgba(0,0,0,0.95),0_0_2px_rgba(0,0,0,1)]"
-                      : "drop-shadow"
-                  }`}
+                  className="w-full space-y-0.5 text-center"
                 >
-                  {activeSubtitle.segment.words.map((word, wIdx) => {
-                    const isLit = wIdx < activeSubtitle.litWordCount;
-                    const colorClass =
-                      captionStyle === "broadcast"
-                        ? isLit
-                          ? "text-white"
-                          : "text-zinc-300/75"
-                        : isLit
-                          ? "text-[#FACC15]"
-                          : "text-white/75";
-                    return (
-                      <span key={`${wIdx}-${word.text}`} className={colorClass}>
-                        {word.text}
-                        {wIdx < activeSubtitle.segment!.words.length - 1 ? " " : ""}
-                      </span>
-                    );
-                  })}
-                </p>
+                  {activeSubtitle.segment.lines.map((wordIndices, lineIdx) => (
+                    <p
+                      key={lineIdx}
+                      className={`${subtitleFontClass} font-extrabold leading-[1.32] text-center tracking-[-0.01em] [text-shadow:0_1px_6px_rgba(0,0,0,0.95)]`}
+                    >
+                      {wordIndices.map((wIdx, posInLine) => {
+                        const word = activeSubtitle.segment!.words[wIdx];
+                        if (!word) return null;
+                        const isActiveWord = isPlaying && wIdx === activeSubtitle.activeWordIndex;
+                        const isLit = wIdx < activeSubtitle.litWordCount;
+                        const colorClass =
+                          captionStyle === "broadcast"
+                            ? isActiveWord
+                              ? "text-[#FACC15]"
+                              : isLit
+                                ? "text-white"
+                                : "text-zinc-300/75"
+                            : isLit
+                              ? "text-[#FACC15]"
+                              : "text-white/85";
+                        return (
+                          <span
+                            key={`${wIdx}-${word.text}`}
+                            className={`${colorClass} transition-colors duration-75`}
+                          >
+                            {word.text}
+                            {posInLine < wordIndices.length - 1 ? " " : ""}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  ))}
+                </div>
               ) : (
-                <p className="text-[12px] font-bold leading-none text-center whitespace-nowrap truncate text-[#FACC15]">
-                  Nhập lời thoại để xem phụ đề...
+                <p className="text-[12px] font-bold leading-snug text-center text-[#FACC15]">
+                  Nhập lời thoại để xem phụ đề chạy theo giọng đọc...
                 </p>
               )}
             </div>
@@ -1113,12 +1183,12 @@ export function VideoPreview({
               </div>
               {!isPlaying && !isLoadingAudio && (
                 <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
-                  Bấm để xem & nghe giọng AI
+                  {tr("Bấm để xem & nghe giọng AI", "Tap to preview with AI voice")}
                 </span>
               )}
               {isLoadingAudio && (
                 <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] backdrop-blur-sm">
-                  Đang tải {voice}...
+                  {tr("Đang tải", "Loading")} {voice}...
                 </span>
               )}
             </div>
@@ -1161,15 +1231,15 @@ export function VideoPreview({
               ) : (
                 <Play className="h-3.5 w-3.5 fill-[#0F0F0F]" />
               )}
-              <span>{isPlaying ? "Tạm Dừng" : "Phát Video"}</span>
+              <span>{isPlaying ? tr("Tạm Dừng", "Pause") : tr("Phát Video", "Play Video")}</span>
             </button>
 
             <button
               type="button"
               onClick={handleRestart}
               disabled={isExportingVideo}
-              title="Phát lại từ đầu"
-              aria-label="Phát lại từ đầu"
+              title={tr("Phát lại từ đầu", "Restart from beginning")}
+              aria-label={tr("Phát lại từ đầu", "Restart from beginning")}
               className="rounded-lg border border-[#2F2F3F] bg-[#1E1E28] p-1.5 text-zinc-300 hover:text-white disabled:opacity-50 cursor-pointer"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -1183,7 +1253,7 @@ export function VideoPreview({
             <button
               type="button"
               onClick={() => setIsMuted((m) => !m)}
-              aria-label={isMuted ? "Bật tiếng" : "Tắt tiếng"}
+              aria-label={isMuted ? tr("Bật tiếng", "Unmute") : tr("Tắt tiếng", "Mute")}
               className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
                 isMuted
                   ? "border-zinc-700 bg-[#1B1B22] text-zinc-400"
@@ -1195,39 +1265,25 @@ export function VideoPreview({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportDownloadVideo}
-            disabled={isExportingVideo || scenes.length === 0}
-            className="flex-1 flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-3.5 py-2.5 text-xs font-extrabold text-white shadow-lg shadow-[#7C3AED]/20 hover:brightness-110 active:scale-[0.99] transition-all disabled:opacity-75 cursor-pointer whitespace-nowrap"
-          >
-            {isExportingVideo ? (
-              <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-            ) : (
-              <Download className="h-4 w-4 shrink-0" />
-            )}
-            <span className="truncate">
-              {isExportingVideo
-                ? `Đang xuất ${exportProgress}%`
-                : isPro
-                  ? `Tải Video HD ${styleConfig.aspectRatio}`
-                  : `Tải Video HD (${styleConfig.aspectRatio})`}
-            </span>
-          </button>
-
-          {onStartNewVideo && !compact && (
-            <button
-              type="button"
-              onClick={onStartNewVideo}
-              disabled={isExportingVideo}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#FACC15]/50 bg-[#FACC15]/15 px-3 py-2.5 text-xs font-extrabold text-[#FDE047] hover:bg-[#FACC15] hover:text-[#0F0F0F] transition-colors disabled:opacity-55 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
-              <span>Video Mới</span>
-            </button>
+        <button
+          type="button"
+          onClick={handleExportDownloadVideo}
+          disabled={isExportingVideo || scenes.length === 0}
+          className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-4 py-3 text-sm font-extrabold text-[#0F0F0F] shadow-lg shadow-[#FACC15]/15 hover:bg-[#FDE047] active:scale-[0.99] transition-all disabled:opacity-75 cursor-pointer whitespace-nowrap"
+        >
+          {isExportingVideo ? (
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+          ) : (
+            <Download className="h-4 w-4 shrink-0 stroke-[2.5]" />
           )}
-        </div>
+          <span className="truncate">
+            {isExportingVideo
+              ? `${tr("Đang xuất MP4", "Exporting MP4")} ${exportProgress}%`
+              : isPro
+                ? `${tr("Tải Video MP4 HD (Không Logo)", "Download HD MP4 (No Watermark)")}`
+                : `${tr("Tải Video MP4 HD", "Download HD MP4")} (${styleConfig.aspectRatio})`}
+          </span>
+        </button>
 
         {isExportingVideo && (
           <div className="rounded-xl border border-[#7C3AED]/40 bg-[#161326] px-3 py-2 space-y-1.5">
@@ -1264,28 +1320,58 @@ export function VideoPreview({
         </div>
       )}
 
-      {/* Quick Scene Jump Buttons */}
-      <div className="flex flex-wrap items-center justify-center gap-1.5">
+      {/* Quick Scene Jump Strip */}
+      <div className={`mx-auto ${controlsMaxWidthClass} flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5`}>
         {scenes.map((scene, idx) => (
           <button
             key={scene.id}
             type="button"
             onClick={() => jumpToScene(idx)}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               idx === safeIndex
                 ? "bg-[#7C3AED] text-white"
                 : "bg-[#191922] text-zinc-400 hover:text-white"
             }`}
           >
-            {scene.isUserRealClip ? "Cảnh Thật" : `C${idx + 1}: ${scene.label.split(" ")[0]}`}
+            {scene.isUserRealClip ? tr("Cảnh Thật", "Clip") : `C${idx + 1}`}
           </button>
         ))}
       </div>
 
-      {/* 3 Action Buttons Under Preview (Studio mode only) */}
+      {/* Quick Studio Tools Under Preview */}
       {!compact && (
-        <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-2">
+        <div className={`mx-auto ${controlsMaxWidthClass} space-y-2.5`}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {onChangeVoice && (
+              <button
+                type="button"
+                onClick={() => setShowVoicePicker((v) => !v)}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  showVoicePicker
+                    ? "border-[#EC4899] bg-[#EC4899]/15 text-white"
+                    : "border-[#2D2D3B] bg-[#181820] text-zinc-200 hover:border-[#EC4899] hover:text-white"
+                }`}
+              >
+                <Mic className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{tr("Đổi Giọng", "Voice")}</span>
+              </button>
+            )}
+
+            {onUploadRealClip && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2D2D3B] bg-[#181820] px-2.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#FACC15] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Upload className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+                <span className="truncate">
+                  {isEditorial
+                    ? tr("Chèn Clip", "B-Roll")
+                    : tr("Cảnh Thật", "Real Clip")}
+                </span>
+              </button>
+            )}
+
             {onRegenerateScript && (
               <button
                 type="button"
@@ -1298,36 +1384,14 @@ export function VideoPreview({
                   onRegenerateScript();
                 }}
                 disabled={isGenerating}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2D2D3B] bg-[#181820] px-3 py-2.5 text-xs font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#2D2D3B] bg-[#181820] px-2.5 py-2 text-xs font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white transition-colors cursor-pointer disabled:opacity-55 whitespace-nowrap"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isGenerating ? "animate-spin" : ""}`} />
-                <span>{isGenerating ? "Đang tạo lại..." : "Tạo Lại Kịch Bản"}</span>
-              </button>
-            )}
-
-            {onChangeVoice && (
-              <button
-                type="button"
-                onClick={() => setShowVoicePicker((v) => !v)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  showVoicePicker
-                    ? "border-[#EC4899] bg-[#EC4899]/15 text-white"
-                    : "border-[#2D2D3B] bg-[#181820] text-zinc-200 hover:border-[#EC4899] hover:text-white"
-                }`}
-              >
-                <Mic className="h-3.5 w-3.5" />
-                <span>Đổi Giọng Đọc</span>
-              </button>
-            )}
-
-            {onUploadRealClip && (
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3 py-2.5 text-xs font-semibold text-[#FDE047] hover:bg-[#FACC15]/20 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span>{isEditorial ? "Chèn Clip B-Roll" : "Thêm Cảnh Thật"}</span>
+                <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${isGenerating ? "animate-spin" : ""}`} />
+                <span className="truncate">
+                  {isGenerating
+                    ? tr("Đang tạo...", "Working...")
+                    : tr("Tạo Lại", "Regen")}
+                </span>
               </button>
             )}
 
@@ -1341,12 +1405,14 @@ export function VideoPreview({
           </div>
 
           {showVoicePicker && onChangeVoice && (
-            <div className="rounded-xl border border-[#2D2D3D] bg-[#16161E] p-3.5 space-y-2">
+            <div className="rounded-xl border border-[#2D2D3D] bg-[#16161E] p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-white">Chọn giọng đọc cho toàn bộ video</span>
-                <span className="text-[#EC4899]">{voice}</span>
+                <span className="font-semibold text-white">
+                  {tr("Đổi giọng đọc toàn bộ video", "Change voice for entire video")}
+                </span>
+                <span className="text-[#EC4899] truncate ml-2">{voice}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-1.5">
                 {VOICE_LIST.map((v) => (
                   <button
                     key={v}
@@ -1376,22 +1442,7 @@ export function VideoPreview({
               </div>
             </div>
           )}
-
-          <div className="rounded-xl border border-[#252532] bg-[#14141A] px-3.5 py-2.5 text-xs text-zinc-400 flex items-start gap-2.5">
-            <Film className="h-4 w-4 text-[#7C3AED] shrink-0 mt-0.5" />
-            <p className="leading-relaxed">
-              {isEditorial ? (
-                <>
-                  Mẹo giữ chân người xem: Bấm <strong className="text-zinc-200">Chèn Clip B-Roll</strong> để thêm đoạn quay thực tế hoặc màn hình bài báo vào giữa video, tăng độ tin cậy khi đăng YouTube Shorts &amp; TikTok.
-                </>
-              ) : (
-                <>
-                  Mẹo tránh bị bóp tương tác: Bấm <strong className="text-zinc-200">Thêm Cảnh Thật</strong> để tải clip 5–10 giây quay tay cầm sản phẩm chèn vào giữa Cảnh 3, giúp video tự nhiên hơn.
-                </>
-              )}
-            </p>
-          </div>
-        </>
+        </div>
       )}
     </div>
   );

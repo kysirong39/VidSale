@@ -39,6 +39,15 @@
   background: #7C3AED;
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @keyframes wecan-pulse-cart {
   0%, 100% {
     transform: scale(1);

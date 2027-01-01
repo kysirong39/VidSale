@@ -3,6 +3,7 @@ import { ArrowRight, Star, TrendingUp } from "lucide-react";
 import type { IdeaCategory, IdeaProduct } from "../types";
 import { IDEA_PRODUCTS, getVideoFormatSpec, isEditorialFormat } from "../data/mockData";
 import { ProductVisual } from "./VisualAsset";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface IdeaLibraryProps {
   onUseProduct: (idea: IdeaProduct) => void;
@@ -21,6 +22,7 @@ const CATEGORIES: IdeaCategory[] = [
 ];
 
 export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
+  const { tr } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<IdeaCategory>("Tất cả");
 
   const filteredProducts =
@@ -34,22 +36,25 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div>
           <p className="text-sm font-semibold text-[#EC4899]">
-            Thư Viện Ý Tưởng Đa Định Dạng
+            {tr("Thư Viện Ý Tưởng Đa Định Dạng", "Multi-Format Idea Library")}
           </p>
           <h1
             className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-white"
             style={{ textWrap: "balance" }}
           >
-            Chủ đề & sản phẩm dễ lên xu hướng hôm nay
+            {tr("Chủ đề & sản phẩm dễ lên xu hướng hôm nay", "Trending topics & products ready to go viral")}
           </h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Chọn nhanh ý tưởng Tin tức, Tóm tắt, Bán hàng, Review hoặc Affiliate để VidSale điền sẵn toàn bộ dữ kiện ở Bước 1.
+            {tr(
+              "Chọn nhanh ý tưởng Tin tức, Tóm tắt, Bán hàng, Review hoặc Affiliate để VidSale điền sẵn toàn bộ dữ kiện ở Bước 1.",
+              "Pick a News, Summary, Sales, Review, or Affiliate idea to auto-fill Step 1 instantly."
+            )}
           </p>
         </div>
 
         {/* Category Filter Tabs */}
         <div
-          className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#252532] bg-[#14141A] p-1.5"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-[#252532] bg-[#14141A] p-1"
           role="tablist"
           aria-label="Lọc danh mục ý tưởng"
         >
@@ -142,7 +147,11 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                   onClick={() => onUseProduct(item)}
                   className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-3.5 py-2.5 text-xs font-bold text-white transition-all hover:brightness-110 active:scale-[0.98] cursor-pointer"
                 >
-                  <span>{editorial ? "Dựng Video Chủ Đề Này" : "Làm Video Sản Phẩm Này"}</span>
+                  <span>
+                    {editorial
+                      ? tr("Dựng Video Chủ Đề Này", "Create Video From Topic")
+                      : tr("Làm Video Sản Phẩm Này", "Create Product Video")}
+                  </span>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0" />
                 </button>
               </div>

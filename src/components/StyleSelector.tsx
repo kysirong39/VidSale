@@ -20,6 +20,7 @@ import type {
   VideoStyleConfig,
 } from "../types";
 import { VIDEO_FORMATS, normalizeVideoFormat } from "../data/mockData";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface StyleSelectorProps {
   config: VideoStyleConfig;
@@ -71,6 +72,7 @@ const FORMAT_ICONS: Record<PrimaryVideoFormat, typeof ShoppingBag> = {
 };
 
 export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelectorProps) {
+  const { tr } = useLanguage();
   const activeFormat = normalizeVideoFormat(config.style);
   const currentCaptionStyle: CaptionStyle = config.captionStyle || "highlight";
   const currentBgmMood: BgmMood = config.bgmMood ?? "upbeat";
@@ -86,31 +88,39 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
     });
   };
 
+  const activeFormatObj = VIDEO_FORMATS.find((f) => f.id === activeFormat) || VIDEO_FORMATS[0];
+
   return (
-    <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-6 sm:p-8 lg:p-10 space-y-9">
-      <div>
-        <p className="text-sm font-semibold text-[#EC4899]">
-          Bước 2 · Chọn định dạng, cấu trúc & chất lượng xuất bản
-        </p>
-        <h1
-          className="mt-2 text-2xl sm:text-3xl font-extrabold text-white"
-          style={{ textWrap: "balance" }}
-        >
-          Tùy chỉnh công thức video phù hợp mục tiêu kênh
-        </h1>
-        <p className="mt-2 text-sm text-zinc-400">
-          Mỗi định dạng áp dụng khung biên tập, kiểu hiển thị khung hình và nhịp nhạc nền riêng biệt.
-        </p>
+    <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-5 sm:p-7 lg:p-8 space-y-7">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-xs sm:text-sm font-semibold text-[#EC4899]">
+            {tr("Bước 2 · Định dạng & cấu trúc video", "Step 2 · Format & video structure")}
+          </p>
+          <h1
+            className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-white"
+            style={{ textWrap: "balance" }}
+          >
+            {tr("Tùy chỉnh công thức video phù hợp mục tiêu kênh", "Customize your video formula for your channel")}
+          </h1>
+        </div>
+        <span className="text-xs text-zinc-400 font-mono tabular-nums whitespace-nowrap">
+          {activeFormatObj.shortName} · {config.duration}s · {config.aspectRatio}
+        </span>
       </div>
 
-      {/* 5 Expert Video Format Cards */}
-      <div className="space-y-3">
+      {/* 1. 5 Expert Video Format Cards — Balanced 5-column strip on lg+, zero orphan holes */}
+      <div className="space-y-2.5">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-zinc-200">1. Định dạng & khung kịch bản</h2>
-          <span className="text-xs text-zinc-500">5 định dạng chuyên sâu</span>
+          <h2 className="text-sm font-semibold text-zinc-200">
+            {tr("1. Định dạng & khung kịch bản", "1. Video format & script framework")}
+          </h2>
+          <span className="text-xs text-zinc-500">
+            {tr("5 định dạng chuyên sâu", "5 specialized formats")}
+          </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {VIDEO_FORMATS.map((fmt) => {
             const Icon = FORMAT_ICONS[fmt.id];
             const selected = activeFormat === fmt.id;
@@ -119,36 +129,35 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                 key={fmt.id}
                 type="button"
                 onClick={() => handleSelectFormat(fmt.id)}
-                className={`relative flex flex-col justify-between rounded-2xl border-2 p-5 text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
+                className={`relative flex flex-col justify-between rounded-xl border-2 p-4 text-left transition-all duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
                   selected
                     ? "border-[#7C3AED] bg-[#1E1930]"
                     : "border-[#262632] bg-[#111116] hover:border-[#3A3A4C]"
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center justify-between gap-2">
                     <div
-                      className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#1F1F2B] shrink-0"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#1F1F2B] shrink-0"
                       style={{ color: fmt.accentHex }}
                     >
-                      <Icon className="h-5 w-5" />
+                      <Icon className="h-4 w-4" />
                     </div>
                     {selected && (
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#7C3AED] text-white shrink-0">
-                        <Check className="h-3.5 w-3.5" />
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#7C3AED] text-white shrink-0">
+                        <Check className="h-3 w-3" />
                       </span>
                     )}
                   </div>
 
-                  <h3 className="mt-3.5 text-base font-bold text-white">{fmt.name}</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{fmt.tagline}</p>
+                  <h3 className="mt-3 text-sm font-bold text-white leading-snug">{fmt.name}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400 line-clamp-2">{fmt.tagline}</p>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-[#262636] space-y-1">
-                  <p className="text-[11px] font-medium text-zinc-300 leading-snug">
+                <div className="mt-3 pt-2.5 border-t border-[#262636]">
+                  <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
                     {fmt.framework}
                   </p>
-                  <p className="text-[11px] text-zinc-500">Hợp nhất: {fmt.bestFor}</p>
                 </div>
               </button>
             );
@@ -156,11 +165,13 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
         </div>
       </div>
 
-      {/* Duration & Aspect Ratio */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-zinc-200">2. Thời lượng video</h2>
-          <div className="grid grid-cols-3 gap-3">
+      {/* 2 & 3. Duration & Aspect Ratio */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-[#23232E]">
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold text-zinc-200">
+            {tr("2. Thời lượng video (tối thiểu 60s)", "2. Video duration (60s minimum)")}
+          </h2>
+          <div className="grid grid-cols-3 gap-2.5">
             {DURATIONS.map((item) => {
               const active = config.duration === item.value;
               return (
@@ -168,23 +179,25 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                   key={item.value}
                   type="button"
                   onClick={() => onChange({ ...config, duration: item.value })}
-                  className={`rounded-xl border px-3 py-3 text-left transition-colors cursor-pointer ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                     active
                       ? "border-[#7C3AED] bg-[#7C3AED]/15 text-white"
                       : "border-[#282834] bg-[#111116] text-zinc-400 hover:border-[#3A3A4E] hover:text-zinc-200"
                   }`}
                 >
-                  <div className="font-mono text-base font-bold tabular-nums">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight">{item.hint}</div>
+                  <div className="font-mono text-sm sm:text-base font-bold tabular-nums">{item.value}s</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight line-clamp-1">{item.hint}</div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-zinc-200">3. Tỷ lệ khung hình</h2>
-          <div className="grid grid-cols-3 gap-3">
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold text-zinc-200">
+            {tr("3. Tỷ lệ khung hình", "3. Aspect ratio")}
+          </h2>
+          <div className="grid grid-cols-3 gap-2.5">
             {RATIOS.map((item) => {
               const active = config.aspectRatio === item.value;
               return (
@@ -192,14 +205,14 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                   key={item.value}
                   type="button"
                   onClick={() => onChange({ ...config, aspectRatio: item.value })}
-                  className={`rounded-xl border px-3 py-3 text-left transition-colors cursor-pointer ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                     active
                       ? "border-[#EC4899] bg-[#EC4899]/15 text-white"
                       : "border-[#282834] bg-[#111116] text-zinc-400 hover:border-[#3A3A4E] hover:text-zinc-200"
                   }`}
                 >
                   <div className="font-mono text-sm font-bold tabular-nums">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight">{item.subtitle}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight line-clamp-1">{item.subtitle}</div>
                 </button>
               );
             })}
@@ -207,10 +220,12 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
         </div>
       </div>
 
-      {/* Script Tone (6 Expert Tones) */}
-      <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-zinc-200">4. Tông giọng & phong cách kể chuyện</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      {/* 4. Script Tone */}
+      <div className="space-y-2.5">
+        <h2 className="text-sm font-semibold text-zinc-200">
+          {tr("4. Tông giọng & phong cách kể chuyện", "4. Tone & storytelling style")}
+        </h2>
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
           {TONES.map((item) => {
             const active = config.tone === item.value;
             return (
@@ -218,28 +233,28 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                 key={item.value}
                 type="button"
                 onClick={() => onChange({ ...config, tone: item.value })}
-                className={`rounded-xl border px-4 py-3 text-left transition-colors cursor-pointer ${
+                className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
                   active
                     ? "border-[#FACC15] bg-[#FACC15]/10 text-white"
                     : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                 }`}
               >
-                <div className="text-sm font-bold">{item.value}</div>
-                <div className="mt-0.5 text-xs text-zinc-400">{item.desc}</div>
+                <div className="text-xs sm:text-sm font-bold">{item.value}</div>
+                <div className="mt-0.5 text-[11px] sm:text-xs text-zinc-400 line-clamp-1">{item.desc}</div>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Caption Visual Style & Ambient Background Music Bed */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 border-t border-[#23232E]">
-        <div className="space-y-3">
+      {/* 5 & 6. Caption Visual Style & Ambient Background Music Bed */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2 border-t border-[#23232E]">
+        <div className="space-y-2.5">
           <h2 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
             <Subtitles className="h-4 w-4 text-[#FACC15]" />
-            <span>5. Kiểu phụ đề chạy chữ 1 dòng</span>
+            <span>{tr("5. Kiểu phụ đề chạy chữ", "5. Synced caption style")}</span>
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 gap-2">
             {CAPTION_STYLES.map((item) => {
               const active = currentCaptionStyle === item.value;
               return (
@@ -247,26 +262,28 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                   key={item.value}
                   type="button"
                   onClick={() => onChange({ ...config, captionStyle: item.value })}
-                  className={`rounded-xl border px-3.5 py-3 text-left transition-colors cursor-pointer ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                     active
                       ? "border-[#7C3AED] bg-[#7C3AED]/15 text-white"
                       : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                   }`}
                 >
-                  <div className="text-xs font-bold">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug">{item.desc}</div>
+                  <div className="text-xs font-bold leading-snug">{item.label}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-2">{item.desc}</div>
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <h2 className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
             <Music className="h-4 w-4 text-[#EC4899]" />
-            <span>6. Nhạc nền thông minh (tự giảm âm dưới giọng đọc)</span>
+            <span>
+              {tr("6. Nhạc nền (tự giảm âm dưới giọng đọc)", "6. Background music (auto-ducked)")}
+            </span>
           </h2>
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             {BGM_MOODS.map((item) => {
               const active = currentBgmMood === item.value;
               return (
@@ -274,14 +291,14 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                   key={item.value}
                   type="button"
                   onClick={() => onChange({ ...config, bgmMood: item.value })}
-                  className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
+                  className={`rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                     active
                       ? "border-[#EC4899] bg-[#EC4899]/15 text-white"
                       : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                   }`}
                 >
                   <div className="text-xs font-bold">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug">{item.desc}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-1">{item.desc}</div>
                 </button>
               );
             })}
@@ -290,22 +307,22 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
       </div>
 
       {/* Navigation Footer */}
-      <div className="flex items-center justify-between gap-4 border-t border-[#23232E] pt-6">
+      <div className="flex items-center justify-between gap-4 border-t border-[#23232E] pt-5">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-[#2F2F3E] bg-[#1B1B24] px-5 py-3 text-sm font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#2F2F3E] bg-[#1B1B24] px-4 sm:px-5 py-2.5 text-sm font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white cursor-pointer whitespace-nowrap"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>Quay Lại</span>
+          <span>{tr("Quay Lại", "Back")}</span>
         </button>
 
         <button
           type="button"
           onClick={onNext}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] px-7 py-3 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-[#FACC15] px-5 sm:px-7 py-2.5 sm:py-3 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
         >
-          <span>Chọn MC & Giọng Đọc</span>
+          <span>{tr("Chọn MC & Giọng Đọc", "Choose Avatar & Voice")}</span>
           <ArrowRight className="h-4 w-4" />
         </button>
       </div>

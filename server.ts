@@ -6,6 +6,10 @@ import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import { cleanInternetProductImage, getCachedCleanedImage } from "./server/imageCleaner.ts";
 import { normalizeVietnameseTtsText } from "./src/utils/ttsPronunciation.ts";
+import {
+  ensureAccentedVietnameseText,
+  restoreVietnameseDiacritics,
+} from "./src/utils/vietnameseText.ts";
 
 dotenv.config();
 
@@ -219,7 +223,9 @@ function getFormatInstructionBlock(
         "Bạn là biên tập viên bản tin chuyên sâu (chuẩn truyền hình số & TikTok/YouTube Shorts Việt Nam). Luôn trả về đúng JSON schema, thông tin khách quan, giàu dữ kiện, dễ đọc thành tiếng đủ thời lượng từ 60 giây trở lên.",
       frameworkGuide: [
         `Định dạng: VIDEO TIN TỨC / ĐIỂM TIN CHUYÊN SÂU (${safeDur} giây · tối thiểu 1 phút).`,
-        `Cấu trúc bắt buộc ĐÚNG 6 cảnh chuẩn báo chí 5W1H + phân tích sâu (mỗi cảnh ~30–50 từ tiếng Việt có dấu đầy đủ):`,
+        `Cấu trúc bắt buộc ĐÚNG 6 cảnh chuẩn báo chí 5W1H + phân tích sâu (mỗi cảnh BẮT BUỘC viết đầy đặn 3 câu, khoảng ${Math.round(
+          (safeDur * 4.85) / 6
+        )}–${Math.round((safeDur * 5.4) / 6)} từ tiếng Việt có dấu đầy đủ):`,
         `- Cảnh 1 (${t1}) TIÊU ĐIỂM NÓNG: Mở đầu hấp dẫn bằng sự kiện hoặc con số đáng chú ý nhất khiến người xem dừng lại.`,
         `- Cảnh 2 (${t2}) DIỄN BIẾN 5W1H: Trình bày rõ Ai / Cái gì / Ở đâu / Khi nào và bối cảnh cụ thể của sự kiện.`,
         `- Cảnh 3 (${t3}) PHÂN TÍCH ĐIỂM CHÍNH 1: Đào sâu dữ kiện cốt lõi thứ nhất, nêu nguyên nhân và con số đáng chú ý.`,
@@ -869,9 +875,10 @@ async function fetchBingCdnVisualsFast(
 
   const verified = await Promise.all(
     queries.slice(0, 10).map(async (q, idx) => {
+      const dims = isEditorial ? "w=960&h=720" : "w=800&h=800";
       const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
         q
-      )}&w=800&h=800&c=7&rs=1&p=0`;
+      )}&${dims}&c=7&rs=1&p=0`;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 3200);
       try {
@@ -1195,17 +1202,23 @@ async function createServer() {
         decodeProductNameFromUrl(resolvedUrl) || decodeProductNameFromUrl(trimmedInput);
 
       // Extract real metadata + images from oEmbed (YouTube/TikTok) and HTML (Web/Facebook/Shopee) in parallel
-      const [oembedMeta, pageMeta] = isHttpUrl
+      const desktopFallbackUrl = resolvedUrl.replace(/^(https?:\/\/)m\./i, "$1");
+      const [oembedMeta, rawPageMeta] = isHttpUrl
         ? await Promise.all([
             extractOEmbedMeta(sourcePlatform, resolvedUrl),
             extractPageContentAndImages(resolvedUrl, 6),
           ])
         : [{ images: [] }, { images: [] }];
 
-      const bestExtractedTitle = (
+      const pageMeta =
+        !rawPageMeta.title && desktopFallbackUrl !== resolvedUrl
+          ? await extractPageContentAndImages(desktopFallbackUrl, 6)
+          : rawPageMeta;
+
+      const rawBestTitle = (
         oembedMeta.title ||
         pageMeta.title ||
-        decodedTitle ||
+        (decodedTitle ? restoreVietnameseDiacritics(decodedTitle) : "") ||
         trimmedInput
       )
         .replace(
@@ -1213,6 +1226,8 @@ async function createServer() {
           ""
         )
         .trim();
+
+      const bestExtractedTitle = restoreVietnameseDiacritics(rawBestTitle);
 
       const targetFormat: "affiliate" | "review" | "sales" | "news" | "summary" =
         preferredFormat && preferredFormat !== "auto"
@@ -1258,8 +1273,16 @@ async function createServer() {
         `   - recommendedTone: chọn 1 trong: "Chân Thật - Gần Gũi" | "Bản Tin Chuyên Nghiệp" | "Hài Hước" | "Sang Trọng - Chuyên Nghiệp" | "Chốt Sale Mạnh Mẽ" | "Kể Chuyện Cuốn Hút"`,
         `   - recommendedVoice: "Giọng Nữ Miền Bắc" | "Giọng Nữ Miền Nam" | "Giọng Nam Miền Bắc" | "Giọng Nam Miền Nam"`,
         `   - recommendedAvatarName: chọn 1 trong 6 MC: "Linh Anh", "Minh Anh", "Thảo Nguyên", "Quốc Bảo", "Đức Huy", "Phương Chi"`,
-        `3. Kịch bản ĐÚNG 6 cảnh khớp chính xác các mốc thời gian [${scanRanges.join(", ")}], tổng lời thoại ĐẠT TỐI THIỂU ${Math.round(scanDuration * 3.1)}–${Math.round(scanDuration * 3.5)} từ tiếng Việt (mỗi cảnh viết đầy đặn 2–3 câu, khoảng 30–45 từ) để khi đọc lên video dài đủ từ ${scanDuration} giây trở lên, tự nhiên, sâu sắc và không lặp ý.`,
-        `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh, kèm caption đăng mạng xã hội và 6 hashtags phù hợp định dạng.`,
+        `3. Kịch bản ĐÚNG 6 cảnh khớp chính xác các mốc thời gian [${scanRanges.join(", ")}], tổng lời thoại BẮT BUỘC ĐẠT TỐI THIỂU ${Math.round(
+          scanDuration * 4.85
+        )}–${Math.round(
+          scanDuration * 5.4
+        )} từ tiếng Việt có dấu đầy đủ (mỗi cảnh viết đầy đặn 3 câu sâu sắc, khoảng ${Math.round(
+          (scanDuration * 4.85) / 6
+        )}–${Math.round(
+          (scanDuration * 5.4) / 6
+        )} từ) để khi đọc bằng giọng AI tiếng Việt, video thực sự dài trọn vẹn TỪ ${scanDuration} GIÂY (1 PHÚT) TRỞ LÊN, tự nhiên, giàu thông tin và không lặp ý.`,
+        `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh (bằng tiếng Việt có dấu), kèm caption đăng mạng xã hội và 6 hashtags phù hợp định dạng.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -1350,7 +1373,7 @@ async function createServer() {
           store: false,
         });
         const timeoutErr = new Promise<never>((_resolve, reject) => {
-          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 14000);
+          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 10500);
         });
         interaction = await Promise.race([primaryCall, timeoutErr]);
       } catch (primaryErr: unknown) {
@@ -1402,7 +1425,13 @@ async function createServer() {
         hashtags?: string[];
       };
 
-      const finalName = parsed.name?.trim() || bestExtractedTitle || "Nội dung nổi bật";
+      const fallbackAccentedTitle = isEditorial
+        ? `Bản tin nổi bật từ ${oembedMeta.author || pageMeta.author || "nguồn tin"}`
+        : "Sản phẩm nổi bật hôm nay";
+      const finalName = ensureAccentedVietnameseText(
+        parsed.name?.trim() || bestExtractedTitle || fallbackAccentedTitle,
+        fallbackAccentedTitle
+      );
 
       const directRawImages = Array.from(
         new Set([...oembedMeta.images, ...pageMeta.images])
@@ -1484,10 +1513,10 @@ async function createServer() {
       const normalizedScenes = (Array.isArray(parsed.scenes) ? parsed.scenes : [])
         .slice(0, 6)
         .map((sc, idx) => ({
-          label: sc.label || `Cảnh ${idx + 1}`,
+          label: restoreVietnameseDiacritics(sc.label || `Cảnh ${idx + 1}`),
           timeRange: scanRanges[idx] || sc.timeRange || "52-60s",
-          dialogue: sc.dialogue || "",
-          visualNote: sc.visualNote || "",
+          dialogue: restoreVietnameseDiacritics(sc.dialogue || ""),
+          visualNote: restoreVietnameseDiacritics(sc.visualNote || ""),
         }));
 
       res.json({
@@ -1498,35 +1527,43 @@ async function createServer() {
         price:
           parsed.price?.trim() ||
           (targetFormat === "news"
-            ? "Bản tin nhanh"
+            ? "Bản tin 60s+"
             : targetFormat === "summary"
-              ? "Tóm tắt cốt lõi"
+              ? "Tóm tắt 60s+"
               : "149.000đ"),
         originalPrice: isEditorial ? "" : parsed.originalPrice?.trim() || "",
         soldCount: parsed.soldCount?.trim() || (isEditorial ? "Đang thịnh hành" : "1,5k"),
         rating: parsed.rating?.trim() || "4.9",
         reviewCount: parsed.reviewCount?.trim() || (isEditorial ? "Mới nhất" : "420"),
         category:
-          parsed.category?.trim() ||
+          restoreVietnameseDiacritics(parsed.category?.trim() || "") ||
           (targetFormat === "news"
             ? "Tin Tức"
             : targetFormat === "summary"
               ? "Tóm Tắt Kiến Thức"
               : "Sản Phẩm"),
         artVariant,
-        description: parsed.description?.trim() || pageMeta.description || "",
+        description: restoreVietnameseDiacritics(
+          parsed.description?.trim() || pageMeta.description || ""
+        ),
         benefits: [
-          benefits[0] || "Điểm nổi bật cốt lõi thu hút người xem ngay từ đầu",
-          benefits[1] || "Dữ kiện và giá trị thực tế rõ ràng, dễ hiểu",
-          benefits[2] || "Kết luận đáng nhớ giúp tăng tương tác và chuyển đổi",
+          restoreVietnameseDiacritics(
+            benefits[0] || "Điểm nổi bật cốt lõi thu hút người xem ngay từ đầu"
+          ),
+          restoreVietnameseDiacritics(
+            benefits[1] || "Dữ kiện và giá trị thực tế rõ ràng, dễ hiểu"
+          ),
+          restoreVietnameseDiacritics(
+            benefits[2] || "Kết luận đáng nhớ giúp tăng tương tác và chuyển đổi"
+          ),
         ],
         imageLabels: [
-          imageLabels[0] || "Ảnh tiêu điểm chính",
-          imageLabels[1] || "Bối cảnh & chi tiết thực tế",
-          imageLabels[2] || "Điểm nhấn cốt lõi",
-          imageLabels[3] || "Góc nhìn bổ trợ",
-          imageLabels[4] || "Ảnh minh họa thêm",
-          imageLabels[5] || "Khung hình kết thúc",
+          restoreVietnameseDiacritics(imageLabels[0] || "Ảnh tiêu điểm chính"),
+          restoreVietnameseDiacritics(imageLabels[1] || "Bối cảnh & chi tiết thực tế"),
+          restoreVietnameseDiacritics(imageLabels[2] || "Điểm nhấn cốt lõi"),
+          restoreVietnameseDiacritics(imageLabels[3] || "Góc nhìn bổ trợ"),
+          restoreVietnameseDiacritics(imageLabels[4] || "Ảnh minh họa thêm"),
+          restoreVietnameseDiacritics(imageLabels[5] || "Khung hình kết thúc"),
         ],
         verifiedImageUrls,
         recommendedStyle: targetFormat,
@@ -1580,19 +1617,19 @@ async function createServer() {
       const isEditorial = formatKey === "news" || formatKey === "summary";
       const toneLabel = body.tone || "Chân Thật - Gần Gũi";
 
-      const minWords = Math.round(duration * 3.15);
-      const maxWords = Math.round(duration * 3.55);
+      const minWords = Math.round(duration * 4.85);
+      const maxWords = Math.round(duration * 5.45);
       const perSceneWords = Math.round(minWords / 6);
 
       const prompt = [
         frameworkGuide,
-        `Chủ đề / Sản phẩm: ${body.productName}.`,
+        `Chủ đề / Sản phẩm: ${restoreVietnameseDiacritics(body.productName)}.`,
         body.sourcePlatform ? `Nguồn nội dung: ${body.sourcePlatform.toUpperCase()}${body.sourceAuthor ? ` (${body.sourceAuthor})` : ""}.` : "",
         !isEditorial && body.price
           ? `Giá ưu đãi: ${body.price}${body.originalPrice ? ` (Giá gốc: ${body.originalPrice})` : ""}, đã bán ${body.soldCount || "nhiều lượt"}, đánh giá ${body.rating || "4.9"} sao.`
           : "",
         `3 ý cốt lõi / lợi ích chính cần đưa vào kịch bản: ${benefitsText || "giá trị rõ ràng, dễ hiểu, đáng chú ý"}.`,
-        body.description ? `Bối cảnh / mô tả chi tiết: ${body.description}.` : "",
+        body.description ? `Bối cảnh / mô tả chi tiết: ${restoreVietnameseDiacritics(body.description)}.` : "",
         `Tông giọng kịch bản: ${toneLabel}.`,
         body.previousHook
           ? `YÊU CẦU LÀM MỚI KỊCH BẢN (phiên bản #${body.variationSeed || 2}): Hãy viết một góc tiếp cận MỚI HẲN và câu mở đầu (Hook) HOÀN TOÀN KHÁC với câu cũ này: "${body.previousHook.slice(
@@ -1600,9 +1637,10 @@ async function createServer() {
               140
             )}". Thay đổi cách dẫn dắt, từ ngữ và nhịp câu để người xem thấy rõ sự khác biệt.`
           : "",
-        `Yêu cầu chất lượng biên kịch (BẮT BUỘC ĐẠT ĐỘ DÀI TỐI THIỂU 1 PHÚT):`,
+        `Yêu cầu chất lượng biên kịch (BẮT BUỘC ĐẠT ĐỘ DÀI THỰC TẾ TỪ ${duration} GIÂY TRỞ LÊN):`,
         `- Viết ĐÚNG 6 cảnh khớp chính xác các mốc thời gian: ${ranges.join(", ")}.`,
-        `- Tổng lời thoại tiếng Việt có dấu phải đạt khoảng ${minWords}–${maxWords} từ (trung bình ~${perSceneWords}–${perSceneWords + 12} từ mỗi cảnh, gồm 2–3 câu đầy đặn, sâu sắc) để khi đọc thành tiếng video đạt thời lượng trọn vẹn ${duration} giây trở lên.`,
+        `- 100% lời thoại và caption PHẢI viết bằng tiếng Việt CÓ DẤU ĐẦY ĐỦ, chuẩn chính tả, TUYỆT ĐỐI KHÔNG dùng tiếng Việt không dấu.`,
+        `- Tổng lời thoại tiếng Việt có dấu BẮT BUỘC phải đạt khoảng ${minWords}–${maxWords} từ (trung bình ~${perSceneWords}–${perSceneWords + 10} từ mỗi cảnh, gồm 3 câu đầy đặn, sâu sắc) để khi giọng AI đọc thành tiếng video đạt thời lượng trọn vẹn ${duration} giây (từ 1 phút) trở lên.`,
         `- Không viết ký hiệu kỹ thuật thừa trong lời thoại (không ghi [nhạc], [cười], hay số cảnh bên trong dialogue).`,
         `- Kèm 1 caption hấp dẫn phù hợp định dạng và 6 hashtags tiếng Việt liên quan.`,
       ]
@@ -1699,15 +1737,15 @@ async function createServer() {
       };
 
       const normalizedScenes = (parsed.scenes || []).slice(0, 6).map((scene, index) => ({
-        label: scene.label || `Cảnh ${index + 1}`,
+        label: restoreVietnameseDiacritics(scene.label || `Cảnh ${index + 1}`),
         timeRange: ranges[index] || scene.timeRange || `${index * 10}-${(index + 1) * 10}s`,
-        dialogue: scene.dialogue || "",
-        visualNote: scene.visualNote || "",
+        dialogue: restoreVietnameseDiacritics(scene.dialogue || ""),
+        visualNote: restoreVietnameseDiacritics(scene.visualNote || ""),
       }));
 
       res.json({
         scenes: normalizedScenes,
-        caption: parsed.caption || "",
+        caption: restoreVietnameseDiacritics(parsed.caption || ""),
         hashtags:
           Array.isArray(parsed.hashtags) && parsed.hashtags.length > 0
             ? parsed.hashtags
@@ -1761,7 +1799,7 @@ async function createServer() {
       }
     }
     if (current) chunks.push(current);
-    return chunks.slice(0, 10);
+    return chunks.slice(0, 14);
   };
 
   const synthesizeVietnameseMp3Fallback = async (
@@ -1815,7 +1853,7 @@ async function createServer() {
         speed?: "slow" | "normal" | "fast";
       };
 
-      const trimmedText = text?.trim().slice(0, 900) || "";
+      const trimmedText = text?.trim().slice(0, 1400) || "";
       if (!trimmedText) {
         res.status(400).json({ error: "Thiếu nội dung lời thoại để đọc thử." });
         return;

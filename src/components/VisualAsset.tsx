@@ -7,7 +7,9 @@ interface ProductVisualProps {
   accentHex?: string;
   alt: string;
   label?: string;
-  fit?: "cover" | "contain" | "studio";
+  fit?: "cover" | "contain" | "studio" | "smart";
+  /** Expected container aspect ratio (width/height) used by fit="smart" to decide seamless cover vs centered contain */
+  stageAspect?: number;
   className?: string;
 }
 
@@ -18,34 +20,79 @@ export function ProductVisual({
   alt,
   label,
   fit = "cover",
+  stageAspect = 1.2,
   className = "w-full h-full",
 }: ProductVisualProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
 
   useEffect(() => {
     setImgFailed(false);
+    setNaturalRatio(null);
   }, [imageUrl]);
 
   if (imageUrl && !imgFailed) {
+    if (fit === "smart") {
+      // If image aspect is within 1.65x of stage aspect, use dead-center full-bleed cover (100% full fit, zero empty bars!).
+      // Only switch to centered contain with dark blurred frame for extreme panoramic or ultra-tall photos so content is never clipped.
+      const ratioMismatch =
+        naturalRatio && stageAspect > 0
+          ? Math.max(naturalRatio / stageAspect, stageAspect / naturalRatio)
+          : 1;
+      const useFullBleedCover = ratioMismatch <= 1.65;
+
+      return (
+        <div className={`${className} relative overflow-hidden bg-[#0D0D14] flex items-center justify-center`}>
+          {!useFullBleedCover && (
+            <>
+              <img
+                src={imageUrl}
+                alt=""
+                aria-hidden="true"
+                referrerPolicy="no-referrer"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-110 blur-xl opacity-40"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-[#09090F]/55" />
+            </>
+          )}
+          <img
+            src={imageUrl}
+            alt={alt}
+            referrerPolicy="no-referrer"
+            onLoad={(e) => {
+              const el = e.currentTarget;
+              if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+                setNaturalRatio(el.naturalWidth / el.naturalHeight);
+              }
+            }}
+            onError={() => setImgFailed(true)}
+            className={
+              useFullBleedCover
+                ? "relative z-10 h-full w-full object-cover object-center"
+                : "relative z-10 max-h-full max-w-full object-contain object-center drop-shadow-[0_12px_28px_rgba(0,0,0,0.65)]"
+            }
+          />
+        </div>
+      );
+    }
+
     if (fit === "studio") {
       return (
         <div className={`${className} relative overflow-hidden bg-[#0B0B10] flex items-center justify-center`}>
-          {/* Soft ambient color backdrop matching product tones (zero harsh black bars) */}
           <img
             src={imageUrl}
             alt=""
             aria-hidden="true"
             referrerPolicy="no-referrer"
-            className="pointer-events-none absolute inset-0 h-full w-full object-cover scale-125 blur-2xl opacity-35"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center scale-110 blur-xl opacity-35"
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0A0A0F]/60 via-transparent to-[#0A0A0F]/85" />
-          {/* Razor-sharp uncropped foreground product photo */}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0A0A0F]/55 via-transparent to-[#0A0A0F]/80" />
           <img
             src={imageUrl}
             alt={alt}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_14px_32px_rgba(0,0,0,0.6)]"
+            className="relative z-10 h-full w-full object-cover object-center"
           />
         </div>
       );
@@ -57,7 +104,7 @@ export function ProductVisual({
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={`${className} ${fit === "contain" ? "object-contain bg-[#111118]" : "object-cover"}`}
+        className={`${className} ${fit === "contain" ? "object-contain object-center bg-[#111118]" : "object-cover object-center"}`}
       />
     );
   }

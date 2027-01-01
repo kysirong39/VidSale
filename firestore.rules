@@ -1,0 +1,207 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string &&
+        id.size() >= 1 &&
+        id.size() <= 128 &&
+        id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string &&
+        val.size() >= minLen &&
+        val.size() <= maxLen;
+    }
+
+    function isValidOptionalUrl(val, maxLen) {
+      return val is string &&
+        val.size() <= maxLen &&
+        (val == '' || val.matches('^https?://.*') || val.matches('^/.*'));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'provider',
+          'preferredLang',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'provider',
+          'preferredLang',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isValidString(data.email, 0, 254) &&
+        isValidString(data.displayName, 1, 120) &&
+        isValidOptionalUrl(data.photoURL, 1024) &&
+        data.provider in ['google', 'facebook', 'other'] &&
+        data.preferredLang in ['vi', 'en'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedVideo(data, userId, videoId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'title',
+          'format',
+          'aspectRatio',
+          'duration',
+          'avatarName',
+          'voiceName',
+          'thumbnailUrl',
+          'sourceUrl',
+          'price',
+          'sceneCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'title',
+          'format',
+          'aspectRatio',
+          'duration',
+          'avatarName',
+          'voiceName',
+          'thumbnailUrl',
+          'sourceUrl',
+          'price',
+          'sceneCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == videoId &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        isValidString(data.title, 1, 240) &&
+        data.format in ['affiliate', 'review', 'sales', 'news', 'summary'] &&
+        data.aspectRatio in ['9:16', '1:1', '16:9'] &&
+        data.duration is int &&
+        data.duration >= 15 &&
+        data.duration <= 300 &&
+        isValidString(data.avatarName, 1, 80) &&
+        isValidString(data.voiceName, 1, 100) &&
+        isValidOptionalUrl(data.thumbnailUrl, 1500) &&
+        isValidOptionalUrl(data.sourceUrl, 1500) &&
+        isValidString(data.price, 0, 80) &&
+        data.sceneCount is int &&
+        data.sceneCount >= 1 &&
+        data.sceneCount <= 20 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // User Profiles (/users/{userId})
+    // ===============================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+        isVerifiedOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(userId) &&
+        isVerifiedOwner(userId) &&
+        isValidUserProfile(request.resource.data, userId) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'email',
+          'displayName',
+          'photoURL',
+          'provider',
+          'preferredLang',
+          'updatedAt'
+        ]) &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time;
+
+      allow delete: if isValidId(userId) && isVerifiedOwner(userId);
+
+      // ===============================================================
+      // User Saved Videos (/users/{userId}/videos/{videoId})
+      // ===============================================================
+      match /videos/{videoId} {
+        allow get: if isValidId(userId) && isValidId(videoId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) &&
+          isValidId(videoId) &&
+          isVerifiedOwner(userId) &&
+          isValidSavedVideo(request.resource.data, userId, videoId) &&
+          request.resource.data.createdAt == request.time &&
+          request.resource.data.updatedAt == request.time;
+
+        allow update: if isValidId(userId) &&
+          isValidId(videoId) &&
+          isVerifiedOwner(userId) &&
+          isValidSavedVideo(request.resource.data, userId, videoId) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'format',
+            'aspectRatio',
+            'duration',
+            'avatarName',
+            'voiceName',
+            'thumbnailUrl',
+            'sourceUrl',
+            'price',
+            'sceneCount',
+            'updatedAt'
+          ]) &&
+          request.resource.data.id == resource.data.id &&
+          request.resource.data.userId == resource.data.userId &&
+          request.resource.data.createdAt == resource.data.createdAt &&
+          request.resource.data.updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && isValidId(videoId) && isVerifiedOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny Catch-All
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

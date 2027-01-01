@@ -12,6 +12,7 @@ import type { AIAvatar, SavedVideo, SavedVideoStatus } from "../types";
 import { INITIAL_AVATARS, getVideoFormatSpec } from "../data/mockData";
 import { ProductVisual } from "./VisualAsset";
 import { VideoPreview } from "./VideoPreview";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface MyVideosProps {
   videos: SavedVideo[];
@@ -34,6 +35,7 @@ export function MyVideos({
   onDeleteVideo,
   onCreateNew,
 }: MyVideosProps) {
+  const { tr } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"Tất cả" | SavedVideoStatus>("Tất cả");
   const [previewVideo, setPreviewVideo] = useState<SavedVideo | null>(null);
@@ -59,13 +61,16 @@ export function MyVideos({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-[#EC4899]">
-            Kho Video Đa Định Dạng
+            {tr("Kho Video Đa Định Dạng", "Multi-Format Video Vault")}
           </p>
           <h1 className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-white">
-            Video Của Tôi ({videos.length})
+            {tr("Video Của Tôi", "My Videos")} ({videos.length})
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Tất cả video Tin tức, Tóm tắt, Bán hàng, Review và Affiliate của bạn được lưu tự động để xem lại hoặc nhân bản nhanh.
+            {tr(
+              "Tất cả video Tin tức, Tóm tắt, Bán hàng, Review và Affiliate của bạn được lưu tự động để xem lại hoặc nhân bản nhanh.",
+              "All your News, Summary, Sales, Review, and Affiliate videos are auto-saved to replay or duplicate anytime."
+            )}
           </p>
         </div>
 
@@ -75,7 +80,7 @@ export function MyVideos({
           className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-5 py-2.5 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="h-4 w-4" />
-          <span>Tạo Video Mới</span>
+          <span>{tr("Tạo Video Mới", "Create New Video")}</span>
         </button>
       </div>
 
@@ -87,7 +92,7 @@ export function MyVideos({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Tìm kiếm video theo tiêu đề hoặc tên sản phẩm..."
+            placeholder={tr("Tìm kiếm video theo tiêu đề hoặc tên sản phẩm...", "Search videos by title or product name...")}
             className="w-full rounded-xl border border-[#2A2A38] bg-[#14141A] py-2.5 pl-10 pr-4 text-sm text-white placeholder:text-zinc-500 focus:border-[#7C3AED] focus:outline-none"
           />
         </div>
@@ -118,13 +123,16 @@ export function MyVideos({
           </div>
           <h2 className="mt-4 text-base font-bold text-white">
             {videos.length === 0
-              ? "Bạn chưa có video nào được lưu"
-              : "Không tìm thấy video phù hợp"}
+              ? tr("Bạn chưa có video nào được lưu", "No saved videos yet")
+              : tr("Không tìm thấy video phù hợp", "No matching videos found")}
           </h2>
           <p className="mt-1 text-sm text-zinc-400">
             {videos.length === 0
-              ? "Dán link: shopee, tiktok, youtube, web, tin tức,... để VidSale tạo video đầu tiên ngay."
-              : "Thử đổi từ khóa tìm kiếm hoặc chọn bộ lọc trạng thái khác."}
+              ? tr(
+                  "Dán link: shopee, tiktok, youtube, web, tin tức,... để VidSale tạo video đầu tiên ngay.",
+                  "Paste a link from Shopee, TikTok, YouTube, web, or news to create your first AI video."
+                )
+              : tr("Thử đổi từ khóa tìm kiếm hoặc chọn bộ lọc trạng thái khác.", "Try a different keyword or status filter.")}
           </p>
           <button
             type="button"
@@ -132,7 +140,7 @@ export function MyVideos({
             className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#FACC15] px-5 py-2.5 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>Tạo Video Đầu Tiên</span>
+            <span>{tr("Tạo Video Đầu Tiên", "Create First Video")}</span>
           </button>
         </div>
       ) : (
@@ -203,7 +211,7 @@ export function MyVideos({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#323244] bg-[#1E1E28] px-3 py-2 text-xs font-semibold text-white hover:border-[#7C3AED] cursor-pointer whitespace-nowrap"
                     >
                       <Play className="h-3.5 w-3.5 fill-white" />
-                      <span>Xem Lại</span>
+                      <span>{tr("Xem Lại", "Preview")}</span>
                     </button>
 
                     <button
@@ -212,7 +220,7 @@ export function MyVideos({
                       className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#7C3AED] px-3 py-2 text-xs font-semibold text-white hover:bg-[#6D28D9] cursor-pointer whitespace-nowrap"
                     >
                       <CopyPlus className="h-3.5 w-3.5" />
-                      <span>Tạo Tương Tự</span>
+                      <span>{tr("Tạo Tương Tự", "Duplicate")}</span>
                     </button>
 
                     <button

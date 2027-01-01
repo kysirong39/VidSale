@@ -1,0 +1,146 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile for Bán hàng cùng AI.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address from Google or Facebook provider."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the workspace header."
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Profile avatar URL."
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "facebook", "other"],
+          "description": "Sign-in provider identifier."
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["vi", "en"],
+          "description": "Preferred UI language."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Account creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last profile update timestamp."
+        }
+      },
+      "required": ["uid", "email", "displayName", "photoURL", "provider", "preferredLang", "createdAt", "updatedAt"]
+    },
+    "SavedVideoDoc": {
+      "title": "SavedVideoDoc",
+      "description": "Metadata record of an AI-generated video saved to the user's cloud library.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique video record identifier matching the document ID."
+        },
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Product or article video title."
+        },
+        "format": {
+          "type": "string",
+          "enum": ["affiliate", "review", "sales", "news", "summary"],
+          "description": "Video content format."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "enum": ["9:16", "1:1", "16:9"],
+          "description": "Canvas aspect ratio."
+        },
+        "duration": {
+          "type": "integer",
+          "description": "Video duration in seconds."
+        },
+        "avatarName": {
+          "type": "string",
+          "description": "Presenter avatar name."
+        },
+        "voiceName": {
+          "type": "string",
+          "description": "Selected Vietnamese/English voice option."
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "description": "Cover thumbnail URL."
+        },
+        "sourceUrl": {
+          "type": "string",
+          "description": "Original product or article source link."
+        },
+        "price": {
+          "type": "string",
+          "description": "Formatted product price label."
+        },
+        "sceneCount": {
+          "type": "integer",
+          "description": "Number of script scenes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Record creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Record last update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "title",
+        "format",
+        "aspectRatio",
+        "duration",
+        "avatarName",
+        "voiceName",
+        "thumbnailUrl",
+        "sourceUrl",
+        "price",
+        "sceneCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/videos/{videoId}": {
+      "schema": {
+        "$ref": "#/entities/SavedVideoDoc"
+      },
+      "description": "Private subcollection of saved AI video records owned by the user."
+    }
+  }
+}

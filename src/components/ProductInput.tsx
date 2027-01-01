@@ -4,6 +4,9 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
+  ClipboardPaste,
   Edit3,
   Globe,
   ImagePlus,
@@ -16,6 +19,7 @@ import {
   Sparkles,
   Star,
   ThumbsUp,
+  X,
   Zap,
 } from "lucide-react";
 import type {
@@ -37,6 +41,7 @@ import {
   buildDefaultScenes,
   getVideoFormatSpec,
   isEditorialFormat,
+  normalizeVideoDuration,
   normalizeVideoFormat,
 } from "../data/mockData";
 import {
@@ -46,10 +51,12 @@ import {
   searchProductImagesClient,
 } from "../utils/clientApi";
 import { ProductVisual } from "./VisualAsset";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface ProductInputProps {
   product: ProductInfo | null;
   activeFormat: VideoStyleType;
+  activeDuration?: number;
   smartReadySummary: {
     style: VideoStyleType;
     tone: ScriptTone;
@@ -103,6 +110,7 @@ function getPlatformDisplay(platform: SourcePlatform): { label: string; colorCla
 export function ProductInput({
   product,
   activeFormat,
+  activeDuration = 60,
   smartReadySummary,
   onChangeProduct,
   onSelectFormatHint,
@@ -111,6 +119,7 @@ export function ProductInput({
   onJumpToStudio,
   onApplyTemplate,
 }: ProductInputProps) {
+  const { tr } = useLanguage();
   const [linkInput, setLinkInput] = useState(product?.link || "");
   const [preferredFormat, setPreferredFormat] = useState<"auto" | PrimaryVideoFormat>("auto");
   const [isScanning, setIsScanning] = useState(false);
@@ -118,6 +127,8 @@ export function ProductInput({
   const [scanError, setScanError] = useState<string | null>(null);
   const [searchingImages, setSearchingImages] = useState(false);
   const [webSearchRound, setWebSearchRound] = useState(0);
+  const [showDetailsEditor, setShowDetailsEditor] = useState(false);
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
   const imageUploadRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -125,6 +136,24 @@ export function ProductInput({
       setLinkInput(product.link);
     }
   }, [product?.id]);
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (text) {
+          setLinkInput(text.replace(/[\r\n]+/g, " "));
+          setPasteHint(null);
+          return;
+        }
+      }
+      setPasteHint(tr("Nhấn giữ ô nhập để dán đường dẫn", "Long-press or Ctrl+V to paste"));
+      window.setTimeout(() => setPasteHint(null), 2400);
+    } catch {
+      setPasteHint(tr("Nhấn giữ ô nhập hoặc Ctrl+V để dán", "Long-press or Ctrl+V to paste"));
+      window.setTimeout(() => setPasteHint(null), 2400);
+    }
+  };
 
   const detectedPlatform = detectSourcePlatform(linkInput);
   const platformMeta = getPlatformDisplay(detectedPlatform);
@@ -205,10 +234,12 @@ export function ProductInput({
         error?: string;
       };
 
+      const safeScanDuration = normalizeVideoDuration(activeDuration);
+
       const apiRes = await postApiJson<ScanApiPayload>("/api/scan-product", {
         url: trimmedLink,
         preferredFormat: targetFormatHint,
-        duration: 60,
+        duration: safeScanDuration,
       });
 
       let data: ScanApiPayload;
@@ -227,7 +258,7 @@ export function ProductInput({
           data = { ...data, verifiedImageUrls: clientTopUp };
         }
       } else if (!apiRes.ok && apiRes.staticFallback) {
-        data = await buildClientScannedProductAsync(trimmedLink, targetFormatHint);
+        data = await buildClientScannedProductAsync(trimmedLink, targetFormatHint, safeScanDuration);
       } else {
         const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
         throw new Error(errMsg || "Không thể trích xuất dữ liệu từ đường dẫn này.");
@@ -305,7 +336,7 @@ export function ProductInput({
               imageId: imagePool[idx % imagePool.length]?.id || scannedImages[0].id,
               voice: recVoice,
             }))
-          : buildDefaultScenes(scannedProduct, recVoice, 60, recStyle);
+          : buildDefaultScenes(scannedProduct, recVoice, safeScanDuration, recStyle);
 
       onSmartScanComplete({
         product: scannedProduct,
@@ -407,6 +438,7 @@ export function ProductInput({
         };
     onSelectFormatHint?.(targetFmt);
     onChangeProduct(manualProduct);
+    setShowDetailsEditor(true);
   };
 
   const handleUploadProductImages = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -453,117 +485,178 @@ export function ProductInput({
     : null;
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {/* Hero Multi-Source Input Area */}
-      <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-6 sm:p-8 lg:p-10">
+      <section className="rounded-2xl border border-[#252530] bg-[#16161C] p-5 sm:p-7 lg:p-8">
         <div className="max-w-3xl">
-          <p className="text-sm font-semibold text-[#EC4899]">
-            Bước 1 · Chọn định dạng & nguồn nội dung
+          <p className="text-xs sm:text-sm font-semibold text-[#EC4899]">
+            {tr("Bước 1 · Nhập link hoặc chủ đề", "Step 1 · Paste link or topic")}
           </p>
           <h1
-            className="mt-2 text-3xl sm:text-4xl lg:text-[40px] font-extrabold tracking-tight text-white leading-[1.15]"
+            className="mt-1.5 text-2xl sm:text-3xl lg:text-[36px] font-extrabold tracking-tight text-white leading-[1.18]"
             style={{ textWrap: "balance" }}
           >
-            Dán link đa nền tảng hoặc chủ đề, VidSale dựng trọn bộ video
+            {tr(
+              "Dán link bất kỳ, VidSale dựng trọn bộ video 60s+",
+              "Paste any link — VidSale builds your 60s+ video"
+            )}
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-zinc-400 leading-relaxed">
-            Hỗ trợ trực tiếp <strong className="text-zinc-200">Shopee, TikTok, YouTube, Facebook và trang Web/Báo chí</strong> — tự trích xuất tiêu đề, ảnh gốc và viết kịch bản chuyên sâu cho 5 định dạng: Tin tức, Tóm tắt, Bán hàng, Review & Affiliate.
+          <p className="mt-2 text-xs sm:text-sm text-zinc-400 leading-relaxed">
+            {tr(
+              "Hỗ trợ Shopee, TikTok, YouTube, Facebook và báo chí — tự lấy ảnh gốc, viết kịch bản, lồng tiếng & chạy phụ đề.",
+              "Supports Shopee, TikTok, YouTube, Facebook & news — auto-extracts photos, writes scripts, adds voiceover & captions."
+            )}
           </p>
         </div>
 
-        {/* 1. Compact Format Selector Bar (Auto + 5 Core Video Formats) */}
-        <div className="mt-6 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-zinc-400">
-              Loại video muốn tạo
-            </span>
-            <span className="text-xs text-zinc-500">
-              {preferredFormat === "auto"
-                ? "AI tự chọn định dạng tối ưu theo đường dẫn"
-                : effectiveSpec.framework}
-            </span>
-          </div>
+        {/* 1. Primary URL / Topic Input + Dominant CTA (Above the fold) */}
+        <div className="mt-5 space-y-3">
+          <div className="flex flex-col md:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Link2 className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 sm:h-5 sm:w-5 text-zinc-500" />
+              <input
+                type="text"
+                value={linkInput}
+                onChange={(e) => setLinkInput(e.target.value.replace(/[\r\n]+/g, " "))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleScanSource();
+                  }
+                }}
+                placeholder={tr(
+                  "Dán link: shopee, tiktok, youtube, web, tin tức,...",
+                  "Paste link: shopee, tiktok, youtube, web, news,..."
+                )}
+                className="h-12 sm:h-13 w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] pl-10 sm:pl-11 pr-24 text-sm sm:text-base text-white placeholder:text-zinc-400 focus:border-[#7C3AED] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30"
+              />
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                {linkInput.trim().length > 0 ? (
+                  <>
+                    <span
+                      className={`hidden sm:inline text-[11px] font-semibold whitespace-nowrap ${platformMeta.colorClass}`}
+                    >
+                      {platformMeta.label}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setLinkInput("")}
+                      aria-label={tr("Xóa link", "Clear link")}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-zinc-400 hover:bg-[#232332] hover:text-white transition-colors cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handlePasteFromClipboard}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#2F2F40] bg-[#1A1A24] px-2.5 text-xs font-semibold text-zinc-300 hover:border-[#7C3AED] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    <span>{tr("Dán", "Paste")}</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-          <div
-            className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#262634] bg-[#101016] p-1.5"
-            role="radiogroup"
-            aria-label="Chọn định dạng video"
-          >
             <button
               type="button"
-              role="radio"
-              aria-checked={preferredFormat === "auto"}
-              onClick={() => setPreferredFormat("auto")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                preferredFormat === "auto"
-                  ? "bg-[#7C3AED] text-white"
-                  : "text-zinc-400 hover:text-white"
-              }`}
+              onClick={() => handleScanSource()}
+              disabled={isScanning}
+              className="inline-flex h-12 sm:h-13 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-6 text-sm sm:text-base font-bold text-white transition-all duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Tự Động Theo Link</span>
-            </button>
-
-            {VIDEO_FORMATS.map((fmt) => {
-              const Icon = FORMAT_ICONS[fmt.id];
-              const active = preferredFormat === fmt.id;
-              return (
-                <button
-                  key={fmt.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => {
-                    setPreferredFormat(fmt.id);
-                    onSelectFormatHint?.(fmt.id);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                    active
-                      ? "bg-[#232038] text-white ring-1 ring-[#7C3AED]"
-                      : "text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" style={{ color: active ? fmt.accentHex : undefined }} />
-                  <span>{fmt.shortName}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 2. Multi-Source URL / Topic Input & Actions */}
-        <div className="mt-5 space-y-3.5">
-          <div className="relative">
-            <Link2 className="pointer-events-none absolute left-3.5 top-4 h-5 w-5 text-zinc-500" />
-            <textarea
-              rows={2}
-              value={linkInput}
-              onChange={(e) => setLinkInput(e.target.value.replace(/[\r\n]+/g, " "))}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleScanSource();
-                }
-              }}
-              placeholder="Dán link: shopee, tiktok, youtube, web, tin tức,..."
-              className={`block w-full resize-none rounded-xl border border-[#2F2F3E] bg-[#0F0F13] py-3.5 sm:py-4 pl-11 ${
-                linkInput.trim().length > 0 ? "pr-28 sm:pr-32" : "pr-4"
-              } min-h-[64px] sm:min-h-[56px] sm:h-[56px] text-sm sm:text-base leading-snug text-white placeholder:text-zinc-400 focus:border-[#7C3AED] focus:outline-none focus:ring-2 focus:ring-[#7C3AED]/30`}
-            />
-            {linkInput.trim().length > 0 && (
-              <span
-                className={`pointer-events-none absolute right-3.5 top-4 text-xs font-semibold whitespace-nowrap ${platformMeta.colorClass}`}
-              >
-                {platformMeta.label}
+              {isScanning ? (
+                <Loader2 className="h-4 w-4 sm:h-5 sm:w-5 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
+              )}
+              <span>
+                {isScanning
+                  ? tr("Đang phân tích...", "Analyzing...")
+                  : tr("Tạo Video AI", "Create AI Video")}
               </span>
-            )}
+            </button>
           </div>
 
-          {/* Quick-Try Platform Presets (Zero-pill clean inline row) */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-zinc-400">
-            <span className="text-zinc-500 font-medium">Thử nhanh nguồn:</span>
+          {pasteHint && (
+            <p className="text-xs text-[#FACC15]">{pasteHint}</p>
+          )}
+
+          {/* 2. Single-Row Scrollable Format Selector */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+            <div
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-[#262634] bg-[#101016] p-1"
+              role="radiogroup"
+              aria-label={tr("Chọn định dạng video", "Select video format")}
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={preferredFormat === "auto"}
+                onClick={() => setPreferredFormat("auto")}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  preferredFormat === "auto"
+                    ? "bg-[#7C3AED] text-white"
+                    : "text-zinc-400 hover:text-white"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{tr("Tự Động", "Auto")}</span>
+              </button>
+
+              {VIDEO_FORMATS.map((fmt) => {
+                const Icon = FORMAT_ICONS[fmt.id];
+                const active = preferredFormat === fmt.id;
+                const enShort =
+                  fmt.id === "affiliate"
+                    ? "Affiliate"
+                    : fmt.id === "review"
+                      ? "Review"
+                      : fmt.id === "sales"
+                        ? "Sales"
+                        : fmt.id === "news"
+                          ? "News"
+                          : "Summary";
+                return (
+                  <button
+                    key={fmt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => {
+                      setPreferredFormat(fmt.id);
+                      onSelectFormatHint?.(fmt.id);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? "bg-[#232038] text-white ring-1 ring-[#7C3AED]"
+                        : "text-zinc-400 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" style={{ color: active ? fmt.accentHex : undefined }} />
+                    <span>{tr(fmt.shortName, enShort)}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleManualEntry}
+              disabled={isScanning}
+              className="inline-flex items-center justify-center sm:justify-start gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 px-1 py-1"
+            >
+              <Edit3 className="h-3.5 w-3.5 text-[#A78BFA]" />
+              <span>{tr("Hoặc tự nhập nội dung thủ công", "Or enter content manually")}</span>
+            </button>
+          </div>
+
+          {/* 3. Quick-Try Platform Presets (Compact single line) */}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 pt-0.5">
+            <span className="text-zinc-500 font-medium">{tr("Thử nhanh:", "Try sample:")}</span>
             {SOURCE_PLATFORMS.map((src, idx) => (
-              <span key={src.id} className="inline-flex items-center gap-3">
+              <span key={src.id} className="inline-flex items-center gap-2.5">
                 <button
                   type="button"
                   disabled={isScanning}
@@ -582,32 +675,6 @@ export function ProductInput({
                 )}
               </span>
             ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => handleScanSource()}
-              disabled={isScanning}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-6 py-3.5 text-sm sm:text-base font-bold text-white transition-all duration-150 hover:brightness-110 active:scale-[0.99] disabled:opacity-70 cursor-pointer whitespace-nowrap"
-            >
-              {isScanning ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <Sparkles className="h-5 w-5" />
-              )}
-              <span>{isScanning ? "AI đang phân tích & dựng video..." : "Phân Tích Nguồn & Tạo Video AI"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleManualEntry}
-              disabled={isScanning}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#323242] bg-[#1E1E26] px-5 py-3.5 text-sm sm:text-base font-semibold text-zinc-200 transition-colors hover:border-[#7C3AED] hover:text-white cursor-pointer whitespace-nowrap"
-            >
-              <Edit3 className="h-4 w-4" />
-              <span>Tự Nhập Nội Dung</span>
-            </button>
           </div>
         </div>
 
@@ -665,21 +732,28 @@ export function ProductInput({
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-[#FACC15] flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5" />
-                    <span>VidSale AI đã chuẩn bị trọn bộ video sẵn sàng phát & tải xuống</span>
+                    <span>
+                      {tr(
+                        "VidSale đã chuẩn bị trọn bộ video sẵn sàng phát & tải xuống",
+                        "VidSale has prepared your complete video ready to preview & download"
+                      )}
+                    </span>
                   </p>
                   <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed">
-                    Định dạng: <strong className="text-white">{summaryFormatSpec.name}</strong>
+                    {tr("Định dạng:", "Format:")} <strong className="text-white">{summaryFormatSpec.name}</strong>
                     {smartReadySummary.sourcePlatform && smartReadySummary.sourcePlatform !== "manual" && (
                       <>
-                        {" · "}Nguồn:{" "}
+                        {" · "}{tr("Nguồn:", "Source:")}{" "}
                         <strong className="text-white">
                           {getPlatformDisplay(smartReadySummary.sourcePlatform).label}
                         </strong>
                       </>
                     )}
-                    {" · "}Ảnh chuẩn nét:{" "}
-                    <strong className="text-white tabular-nums">{smartReadySummary.webPhotoCount} ảnh</strong>
-                    {" · "}MC & Giọng:{" "}
+                    {" · "}{tr("Ảnh chuẩn nét:", "HD photos:")}{" "}
+                    <strong className="text-white tabular-nums">
+                      {smartReadySummary.webPhotoCount} {tr("ảnh", "photos")}
+                    </strong>
+                    {" · "}{tr("MC & Giọng:", "Host & Voice:")}{" "}
                     <strong className="text-white">
                       {smartReadySummary.avatarName} ({smartReadySummary.voice})
                     </strong>
@@ -692,7 +766,7 @@ export function ProductInput({
                   className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-5 py-3 text-sm font-extrabold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Play className="h-4 w-4 fill-[#0F0F0F]" />
-                  <span>Xem & Xuất Video Ngay</span>
+                  <span>{tr("Xem & Xuất Video Ngay", "Preview & Export Now")}</span>
                 </button>
               </div>
             )}
@@ -840,133 +914,162 @@ export function ProductInput({
               </div>
             </div>
 
-            {/* Adaptive Editable Fields Grid (Editorial vs Commercial) */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    {effectiveIsEditorial ? "Tiêu đề bản tin / Chủ đề tóm tắt" : "Tên sản phẩm"}
-                  </label>
-                  <input
-                    type="text"
-                    value={product.name}
-                    onChange={(e) => onChangeProduct({ ...product, name: e.target.value })}
-                    placeholder={
-                      effectiveIsEditorial
-                        ? "VD: AI Tạo Sinh Thay Đổi Ngành TMĐT Việt Nam 2026"
-                        : "VD: Quần Ống Rộng Nữ Ống Suông Cạp Cao"
-                    }
-                    className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
-                  />
+            {/* Collapsible Editable Details (Expanded for manual entry, compact toggle after AI scan) */}
+            <div className="border-t border-[#23232E] pt-5">
+              <button
+                type="button"
+                onClick={() => setShowDetailsEditor((v) => !v)}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#262634] bg-[#121218] px-4 py-3 text-left hover:border-[#3A3A50] transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <span className="text-sm font-semibold text-white">
+                    {tr(
+                      "Chỉnh sửa tiêu đề, mô tả & 3 ý chính đưa vào kịch bản",
+                      "Edit title, summary & 3 key points for the script"
+                    )}
+                  </span>
+                  <p className="mt-0.5 text-xs text-zinc-400 truncate">
+                    {showDetailsEditor
+                      ? tr("Bấm để thu gọn phần chỉnh sửa chi tiết", "Click to collapse detailed editor")
+                      : tr("AI đã điền sẵn đầy đủ dữ kiện — chỉ cần mở khi muốn tùy chỉnh thêm", "Auto-filled by AI — expand anytime to customize")}
+                  </p>
                 </div>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#1D1D28] text-zinc-300">
+                  {showDetailsEditor ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </span>
+              </button>
 
-                {effectiveIsEditorial ? (
-                  <div className="grid grid-cols-2 gap-3">
+              {showDetailsEditor && (
+                <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  <div className="space-y-4">
                     <div>
                       <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                        Nguồn / Tác giả / Kênh
+                        {effectiveIsEditorial
+                          ? tr("Tiêu đề bản tin / Chủ đề tóm tắt", "Article / Summary Headline")
+                          : tr("Tên sản phẩm", "Product Name")}
                       </label>
                       <input
                         type="text"
-                        value={product.sourceAuthor || ""}
-                        onChange={(e) =>
-                          onChangeProduct({ ...product, sourceAuthor: e.target.value })
+                        value={product.name}
+                        onChange={(e) => onChangeProduct({ ...product, name: e.target.value })}
+                        placeholder={
+                          effectiveIsEditorial
+                            ? tr("VD: AI Tạo Sinh Thay Đổi Ngành TMĐT Việt Nam 2026", "e.g. How Generative AI Transforms E-Commerce in 2026")
+                            : tr("VD: Quần Ống Rộng Nữ Ống Suông Cạp Cao", "e.g. High-Waist Wide-Leg Trousers")
                         }
-                        placeholder="VD: VnExpress, YouTube..."
                         className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                       />
                     </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                        Chuyên mục hiển thị
-                      </label>
-                      <input
-                        type="text"
-                        value={product.category || ""}
-                        onChange={(e) =>
-                          onChangeProduct({ ...product, category: e.target.value })
-                        }
-                        placeholder="VD: Công nghệ, Kinh tế..."
-                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                        Giá bán ưu đãi
-                      </label>
-                      <input
-                        type="text"
-                        value={product.price}
-                        onChange={(e) => onChangeProduct({ ...product, price: e.target.value })}
-                        placeholder="30.000đ"
-                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                        Giá gốc
-                      </label>
-                      <input
-                        type="text"
-                        value={product.originalPrice}
-                        onChange={(e) =>
-                          onChangeProduct({ ...product, originalPrice: e.target.value })
-                        }
-                        placeholder="89.000đ"
-                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    {effectiveIsEditorial
-                      ? "Tóm tắt nội dung gốc / Bối cảnh bài viết"
-                      : "Mô tả ngắn sản phẩm"}
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={product.description}
-                    onChange={(e) => onChangeProduct({ ...product, description: e.target.value })}
-                    placeholder={
-                      effectiveIsEditorial
-                        ? "Dán đoạn bài viết, ghi chú tin tức hoặc tóm tắt video gốc vào đây..."
-                        : "Mô tả chất liệu, công dụng nổi bật của sản phẩm..."
-                    }
-                    className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none resize-none"
-                  />
+                    {effectiveIsEditorial ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                            {tr("Nguồn / Tác giả / Kênh", "Source / Author / Channel")}
+                          </label>
+                          <input
+                            type="text"
+                            value={product.sourceAuthor || ""}
+                            onChange={(e) =>
+                              onChangeProduct({ ...product, sourceAuthor: e.target.value })
+                            }
+                            placeholder="VD: VnExpress, YouTube..."
+                            className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                            {tr("Chuyên mục hiển thị", "Category")}
+                          </label>
+                          <input
+                            type="text"
+                            value={product.category || ""}
+                            onChange={(e) =>
+                              onChangeProduct({ ...product, category: e.target.value })
+                            }
+                            placeholder={tr("VD: Công nghệ, Kinh tế...", "e.g. Tech, Finance...")}
+                            className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                            {tr("Giá bán ưu đãi", "Sale Price")}
+                          </label>
+                          <input
+                            type="text"
+                            value={product.price}
+                            onChange={(e) => onChangeProduct({ ...product, price: e.target.value })}
+                            placeholder="30.000đ"
+                            className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                            {tr("Giá gốc", "Original Price")}
+                          </label>
+                          <input
+                            type="text"
+                            value={product.originalPrice}
+                            onChange={(e) =>
+                              onChangeProduct({ ...product, originalPrice: e.target.value })
+                            }
+                            placeholder="89.000đ"
+                            className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm font-mono tabular-nums text-white focus:border-[#7C3AED] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
+                        {effectiveIsEditorial
+                          ? tr("Tóm tắt nội dung gốc / Bối cảnh bài viết", "Source Summary / Context")
+                          : tr("Mô tả ngắn sản phẩm", "Short Product Description")}
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={product.description}
+                        onChange={(e) => onChangeProduct({ ...product, description: e.target.value })}
+                        placeholder={
+                          effectiveIsEditorial
+                            ? tr("Dán đoạn bài viết, ghi chú tin tức hoặc tóm tắt video gốc vào đây...", "Paste article notes or summary context here...")
+                            : tr("Mô tả chất liệu, công dụng nổi bật của sản phẩm...", "Describe materials and key selling points...")
+                        }
+                        className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none resize-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-4">
+                    <label className="block text-xs font-semibold text-zinc-300">
+                      {effectiveIsEditorial
+                        ? tr("3 dữ kiện / ý cốt lõi đưa vào kịch bản", "3 Core Facts / Takeaways")
+                        : tr("3 lợi ích chính đưa vào kịch bản", "3 Key Product Benefits")}
+                    </label>
+                    {([0, 1, 2] as const).map((idx) => (
+                      <div key={idx} className="flex items-start gap-2.5">
+                        <span className="mt-2.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#7C3AED]/20 font-mono text-xs font-bold text-[#C4B5FD]">
+                          {idx + 1}
+                        </span>
+                        <input
+                          type="text"
+                          value={product.benefits[idx]}
+                          onChange={(e) => updateBenefit(idx, e.target.value)}
+                          placeholder={
+                            effectiveIsEditorial
+                              ? tr(`Ý cốt lõi / dữ kiện số ${idx + 1}...`, `Key point #${idx + 1}...`)
+                              : tr(`Lợi ích chính thứ ${idx + 1}...`, `Benefit #${idx + 1}...`)
+                          }
+                          className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-
-              <div className="space-y-4">
-                <label className="block text-xs font-semibold text-zinc-300">
-                  {effectiveIsEditorial
-                    ? "3 dữ kiện / ý cốt lõi đưa vào kịch bản (AI tự rút gọn, bạn có thể sửa)"
-                    : "3 lợi ích chính đưa vào kịch bản (AI tự điền, bạn có thể sửa)"}
-                </label>
-                {([0, 1, 2] as const).map((idx) => (
-                  <div key={idx} className="flex items-start gap-2.5">
-                    <span className="mt-2.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#7C3AED]/20 font-mono text-xs font-bold text-[#C4B5FD]">
-                      {idx + 1}
-                    </span>
-                    <input
-                      type="text"
-                      value={product.benefits[idx]}
-                      onChange={(e) => updateBenefit(idx, e.target.value)}
-                      placeholder={
-                        effectiveIsEditorial
-                          ? `Ý cốt lõi / dữ kiện số ${idx + 1}...`
-                          : `Lợi ích chính thứ ${idx + 1}...`
-                      }
-                      className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
-                    />
-                  </div>
-                ))}
-              </div>
+              )}
             </div>
           </div>
         )}
@@ -975,8 +1078,14 @@ export function ProductInput({
         <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-t border-[#23232E] pt-6">
           <p className="text-xs text-zinc-400">
             {canContinue
-              ? "Tùy chỉnh thêm định dạng, nhạc nền & giọng đọc ở Bước 2–3, hoặc vào thẳng Studio Bước 4 để xem & xuất video."
-              : "Dán link: shopee, tiktok, youtube, web, tin tức,... hoặc tự nhập nội dung để bắt đầu."}
+              ? tr(
+                  "Tùy chỉnh thêm định dạng, nhạc nền & giọng đọc ở Bước 2–3, hoặc vào thẳng Studio Bước 4 để xem & xuất video.",
+                  "Customize format, music & voice in Steps 2–3, or jump straight to Studio Step 4 to preview & export."
+                )
+              : tr(
+                  "Dán link: shopee, tiktok, youtube, web, tin tức,... hoặc tự nhập nội dung để bắt đầu.",
+                  "Paste a link from Shopee, TikTok, YouTube, web, or news — or enter content manually to begin."
+                )}
           </p>
           <div className="flex flex-wrap items-center gap-3">
             {canContinue && smartReadySummary && (
@@ -985,7 +1094,7 @@ export function ProductInput({
                 onClick={onNext}
                 className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#323244] bg-[#1E1E28] px-5 py-3.5 text-sm font-semibold text-zinc-200 hover:border-[#7C3AED] hover:text-white cursor-pointer whitespace-nowrap"
               >
-                <span>Tùy Chỉnh Bước 2–3</span>
+                <span>{tr("Tùy Chỉnh Bước 2–3", "Customize Steps 2–3")}</span>
               </button>
             )}
 
@@ -999,7 +1108,11 @@ export function ProductInput({
                   : "bg-[#242430] text-zinc-500 opacity-55 cursor-not-allowed"
               }`}
             >
-              <span>{smartReadySummary ? "Vào Studio Xem Video Ngay" : "Tiếp Tục"}</span>
+              <span>
+                {smartReadySummary
+                  ? tr("Vào Studio Xem Video Ngay", "Open Video Studio Now")
+                  : tr("Tiếp Tục", "Continue")}
+              </span>
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -1011,21 +1124,26 @@ export function ProductInput({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-white">
-              Khung Kịch Bản Chuyên Gia Theo 5 Định Dạng
+              {tr("Khung Kịch Bản Chuyên Gia Theo 5 Định Dạng", "Expert Script Templates Across 5 Formats")}
             </h2>
             <p className="mt-1 text-sm text-zinc-400">
-              Chọn nhanh 1 khung kịch bản chuẩn thực chiến — nạp thẳng vào Studio Bước 4 để chỉnh chữ và xuất video ngay.
+              {tr(
+                "Chọn nhanh 1 khung kịch bản chuẩn thực chiến — nạp thẳng vào Studio Bước 4 để chỉnh chữ và xuất video ngay.",
+                "Pick a battle-tested script framework — loads straight into Studio Step 4 for editing & export."
+              )}
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
           {AD_TEMPLATE_HOOKS.map((tpl, index) => (
             <button
               key={tpl.id}
               type="button"
               onClick={() => onApplyTemplate(tpl)}
-              className="group flex flex-col justify-between rounded-2xl border border-[#252530] bg-[#16161C] p-5 text-left transition-all duration-150 hover:border-[#EC4899]/70 hover:bg-[#1B1924] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899]"
+              className={`group flex flex-col justify-between rounded-2xl border border-[#252530] bg-[#16161C] p-5 text-left transition-all duration-150 hover:border-[#EC4899]/70 hover:bg-[#1B1924] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899] ${
+                index < 2 ? "lg:col-span-3" : "lg:col-span-2"
+              }`}
             >
               <div>
                 <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
@@ -1042,7 +1160,7 @@ export function ProductInput({
               <div className="mt-5 flex items-center justify-between border-t border-[#252532] pt-3.5 text-xs font-semibold text-[#FACC15]">
                 <span className="inline-flex items-center gap-1.5">
                   <Zap className="h-3.5 w-3.5 fill-[#FACC15]" />
-                  Dùng khung kịch bản này
+                  {tr("Dùng khung kịch bản này", "Use this template")}
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
               </div>

@@ -16,6 +16,10 @@ import {
   normalizeVideoFormat,
 } from "../data/mockData";
 import { normalizeVietnameseTtsText } from "./ttsPronunciation";
+import {
+  ensureAccentedVietnameseText,
+  restoreVietnameseDiacritics,
+} from "./vietnameseText";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
@@ -51,7 +55,7 @@ export type ApiCallResult<T> =
 export async function postApiJson<T>(
   path: string,
   body: unknown,
-  timeoutMs = 35000
+  timeoutMs = 45000
 ): Promise<ApiCallResult<T>> {
   if (isLikelyStaticHost()) {
     return { ok: false, staticFallback: true };
@@ -602,20 +606,29 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
 
   /* ----------------------------- 1. NEWS FORMAT ----------------------------- */
   if (format === "news") {
+    const safeName = ensureAccentedVietnameseText(
+      name,
+      `Bản tin nổi bật từ ${params.sourceAuthor || "nguồn tin uy tín"}`
+    );
+    const safeDesc = desc ? restoreVietnameseDiacritics(desc) : "";
+    const safeB1 = restoreVietnameseDiacritics(b1);
+    const safeB2 = restoreVietnameseDiacritics(b2);
+    const safeB3 = restoreVietnameseDiacritics(b3);
+
     const newsHooks = [
-      `Tin nóng vừa ghi nhận: ${name} đang trở thành tâm điểm chú ý trên mạng xã hội và giới chuyên môn trong bản tin ${duration} giây ngay sau đây!`,
-      `Điểm tin chuyên sâu ${duration} giây: điều gì đang thực sự diễn ra đằng sau câu chuyện ${name}?`,
-      `Thông tin mới nhất về ${name} đang khiến cộng đồng đặc biệt quan tâm với nhiều bước ngoặt đáng chú ý ngay lúc này!`,
+      `Tin nóng vừa được cập nhật ngay lúc này: ${safeName}. Diễn biến mới nhất này đang thu hút sự quan tâm đặc biệt từ giới chuyên môn lẫn cộng đồng trong nước. Hãy cùng điểm lại toàn cảnh chi tiết trong bản tin chuyên sâu ${duration} giây ngay sau đây!`,
+      `Điểm tin chuyên sâu ${duration} giây hôm nay: điều gì đang thực sự diễn ra đằng sau câu chuyện ${safeName}? Rất nhiều thay đổi quan trọng vừa chính thức có hiệu lực và tác động trực tiếp tới người dân cũng như thị trường tài chính.`,
+      `Thông tin mới nhất về ${safeName} đang tạo nên làn sóng theo dõi mạnh mẽ trên khắp các diễn đàn kinh tế và mạng xã hội. Trong một phút tới, hãy cùng bóc tách đầy đủ bối cảnh, những điểm thay đổi cốt lõi và tác động thực tế đáng lưu ý nhất!`,
     ];
     const factsLine =
-      (desc
-        ? `${desc.slice(0, 190).replace(/[.,;]+$/, "")}. `
-        : `Theo các nguồn ghi nhận mới nhất, ${name} đang có bước chuyển đáng kể với nhiều dữ kiện quan trọng cần nắm rõ. `) +
-      `Sự việc nhanh chóng tạo ra làn sóng theo dõi mạnh mẽ từ giới quan sát cũng như người dùng trong nước.${extraDepth}`;
-    const point1Line = `Đi sâu vào dữ kiện đầu tiên: ${b1}. Đây được xem là nguyên nhân trực tiếp lý giải vì sao diễn biến lần này lại thu hút sự chú ý lớn và tạo tác động nhanh đến vậy.`;
-    const point2Line = `Chưa dừng lại ở đó, một chi tiết rất đáng chú ý khác là ${b2}. Các động thái liên tiếp cho thấy xu hướng này đang lan rộng thay vì chỉ là câu chuyện đơn lẻ.${extraDepth}`;
-    const impactLine = `Về tác động thực tế thời gian tới, ${b3}. Giới chuyên gia nhận định đây là tín hiệu quan trọng mở ra nhiều cơ hội mới nhưng cũng đòi hỏi sự thích ứng nhanh chóng.`;
-    const outroLine = `Bạn đánh giá thế nào về diễn biến này? Hãy để lại bình luận phía dưới và bấm theo dõi kênh để cập nhật bản tin chuyên sâu mỗi ngày!`;
+      (safeDesc
+        ? `${safeDesc.slice(0, 220).replace(/[.,;]+$/, "")}. `
+        : `Theo các nguồn tin chính thức mới nhất, ${safeName} đang đánh dấu một bước chuyển quan trọng với nhiều quy định và dữ kiện cần nắm thật rõ. `) +
+      `Sự kiện nhanh chóng trở thành chủ đề nóng thu hút sự chú ý lớn từ các nhà phân tích, doanh nghiệp cũng như cộng đồng người quan tâm trên cả nước.${extraDepth}`;
+    const point1Line = `Đi sâu vào dữ kiện cốt lõi đầu tiên bạn nhất định phải nắm rõ: ${safeB1}. Theo ghi nhận từ thực tế thị trường, đây chính là yếu tố then chốt lý giải vì sao diễn biến lần này lại tạo ra sức ảnh hưởng nhanh chóng và sâu rộng đến như vậy trong giai đoạn đầu năm.`;
+    const point2Line = `Chưa dừng lại ở đó, một chi tiết cực kỳ đáng chú ý khác không thể bỏ qua chính là ${safeB2}. Hàng loạt động thái liên tiếp từ các tổ chức và đơn vị liên quan cho thấy xu hướng minh bạch hóa và chuẩn hóa đang diễn ra mạnh mẽ hơn bao giờ hết.${extraDepth}`;
+    const impactLine = `Xét về tác động thực tế trong thời gian sắp tới, ${safeB3}. Giới chuyên gia nhận định đây vừa là tín hiệu tích cực mở ra hành lang phát triển bền vững, vừa đòi hỏi mỗi cá nhân và nhà đầu tư cần chủ động cập nhật kịp thời để tránh rủi ro không đáng có.`;
+    const outroLine = `Đó là toàn bộ những thông tin trọng tâm nhất bạn cần biết trong bản tin hôm nay. Bạn đánh giá thế nào về bước chuyển quan trọng này? Hãy để lại góc nhìn của bạn ở phần bình luận phía dưới và đừng quên bấm theo dõi kênh để cập nhật tin tức chuyên sâu mỗi ngày!`;
 
     return {
       scenes: [
@@ -1057,56 +1070,8 @@ async function extractTikTokInfoClient(rawUrl: string): Promise<{
   }
 }
 
-const VIETNAMESE_DIACRITIC_RE =
-  /[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]/i;
-
-const COMMON_VI_SLUG_REPLACEMENTS: Array<[RegExp, string]> = [
-  [/\blan dau tien\b/gi, "Lần đầu tiên"],
-  [/\bdoanh nghiep\b/gi, "doanh nghiệp"],
-  [/\bviet nam\b/gi, "Việt Nam"],
-  [/\bdoanh thu\b/gi, "doanh thu"],
-  [/\btrieu ty dong\b/gi, "triệu tỷ đồng"],
-  [/\bnghin ty dong\b/gi, "nghìn tỷ đồng"],
-  [/\bty dong\b/gi, "tỷ đồng"],
-  [/\btrieu dong\b/gi, "triệu đồng"],
-  [/\bmoi ngay\b/gi, "mỗi ngày"],
-  [/\blai gan\b/gi, "lãi gần"],
-  [/\bdat doanh thu\b/gi, "đạt doanh thu"],
-  [/\bdat muc\b/gi, "đạt mức"],
-  [/\bloi nhuan\b/gi, "lợi nhuận"],
-  [/\btap doan\b/gi, "tập đoàn"],
-  [/\bngan sach\b/gi, "ngân sách"],
-  [/\bnha nuoc\b/gi, "nhà nước"],
-  [/\bthi truong\b/gi, "thị trường"],
-  [/\bchung khoan\b/gi, "chứng khoán"],
-  [/\bkinh te\b/gi, "kinh tế"],
-  [/\bcong nghe\b/gi, "công nghệ"],
-  [/\bsan pham\b/gi, "sản phẩm"],
-  [/\bkhach hang\b/gi, "khách hàng"],
-  [/\bnguoi dung\b/gi, "người dùng"],
-  [/\btang truong\b/gi, "tăng trưởng"],
-  [/\bvuot moc\b/gi, "vượt mốc"],
-  [/\bchinh thuc\b/gi, "chính thức"],
-  [/\bmoi nhat\b/gi, "mới nhất"],
-  [/\bhom nay\b/gi, "hôm nay"],
-  [/\bxu huong\b/gi, "xu hướng"],
-  [/\bthong tin\b/gi, "thông tin"],
-  [/\bhuong dan\b/gi, "hướng dẫn"],
-  [/\btom tat\b/gi, "tóm tắt"],
-  [/\bdanh gia\b/gi, "đánh giá"],
-  [/\bkhuyen mai\b/gi, "khuyến mãi"],
-  [/\bgia re\b/gi, "giá rẻ"],
-  [/\bchinh hang\b/gi, "chính hãng"],
-  [/\bcao cap\b/gi, "cao cấp"],
-];
-
 function polishUnaccentedVietnameseSlug(rawText: string): string {
-  if (!rawText || VIETNAMESE_DIACRITIC_RE.test(rawText)) return rawText;
-  let out = rawText;
-  for (const [pattern, replacement] of COMMON_VI_SLUG_REPLACEMENTS) {
-    out = out.replace(pattern, replacement);
-  }
-  return out.charAt(0).toUpperCase() + out.slice(1);
+  return restoreVietnameseDiacritics(rawText);
 }
 
 async function queryMicrolinkOnce(
@@ -1306,11 +1271,12 @@ export async function searchProductImagesClient(
     pushQ(angle ? `${conciseCore || cleanQuery} ${angle}` : conciseCore || cleanQuery);
   }
 
+  const dims = isEditorial ? "w=960&h=720" : "w=800&h=800";
   const verified = await Promise.all(
     candidateQueries.map(async (q, idx) => {
       const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
         q
-      )}&w=800&h=800&c=7&rs=1&p=0`;
+      )}&${dims}&c=7&rs=1&p=0`;
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 4200);
       try {
@@ -1347,7 +1313,7 @@ export async function searchProductImagesClient(
       results.push(
         `https://tse${(i % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
           candidateQueries[i]
-        )}&w=800&h=800&c=7&rs=1&p=0`
+        )}&${dims}&c=7&rs=1&p=0`
       );
     }
   }
@@ -1357,7 +1323,8 @@ export async function searchProductImagesClient(
 
 export async function buildClientScannedProductAsync(
   rawUrl: string,
-  preferredFormat?: PrimaryVideoFormat | "auto"
+  preferredFormat?: PrimaryVideoFormat | "auto",
+  targetDuration = 60
 ): Promise<ClientScanResult> {
   const sourcePlatform = detectSourcePlatform(rawUrl);
   const urlDecodedName = decodeTitleFromUrl(rawUrl);
@@ -1381,11 +1348,8 @@ export async function buildClientScannedProductAsync(
 
   const [platformMeta, linkMeta] = await Promise.all([platformExtractPromise, microlinkPromise]);
 
-  const rawResolvedName =
-    platformMeta.title ||
-    linkMeta.title ||
-    (urlDecodedName ? polishUnaccentedVietnameseSlug(urlDecodedName) : undefined) ||
-    (sourcePlatform === "youtube"
+  const fallbackLabel =
+    sourcePlatform === "youtube"
       ? "Tóm Tắt Video YouTube Nổi Bật"
       : sourcePlatform === "tiktok"
         ? "Video Xu Hướng TikTok"
@@ -1393,14 +1357,22 @@ export async function buildClientScannedProductAsync(
           ? "Nội Dung Nổi Bật Facebook"
           : sourcePlatform === "web"
             ? "Tin Tức & Bài Viết Nổi Bật"
-            : "Sản Phẩm Hot Trend");
+            : "Sản Phẩm Hot Trend";
 
-  const resolvedName = rawResolvedName
+  const rawResolvedName =
+    platformMeta.title ||
+    linkMeta.title ||
+    (urlDecodedName ? polishUnaccentedVietnameseSlug(urlDecodedName) : undefined) ||
+    fallbackLabel;
+
+  const cleanedResolvedName = rawResolvedName
     .replace(
       /\s*[|\-–]\s*(Shopee|TikTok|Lazada|Tiki|YouTube|Facebook|VnExpress|Tuổi Trẻ|Thanh Niên|Dân Trí|CafeF|CafeBiz|Kenh14|Soha|VietnamNet|ZNews).*$/i,
       ""
     )
     .trim();
+
+  const resolvedName = ensureAccentedVietnameseText(cleanedResolvedName, fallbackLabel);
 
   const resolvedFormat: PrimaryVideoFormat =
     preferredFormat && preferredFormat !== "auto"
@@ -1464,7 +1436,7 @@ export async function buildClientScannedProductAsync(
     sourceAuthor,
     benefits: extractedBenefits,
     style: resolvedFormat,
-    duration: 60,
+    duration: normalizeVideoDuration(targetDuration),
     tone: profile.recommendedTone,
     variationSeed: 0,
   });

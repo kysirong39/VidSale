@@ -39,7 +39,10 @@ import { IdeaLibrary } from "./components/IdeaLibrary";
 import { MyVideos } from "./components/MyVideos";
 import { Dashboard } from "./components/Dashboard";
 import { Pricing } from "./components/Pricing";
+import { AuthModal } from "./components/AuthModal";
 import { exportAffiliateVideo } from "./utils/videoExporter";
+import { useLanguage } from "./i18n/LanguageContext";
+import { useAuth } from "./context/AuthContext";
 
 const STORAGE_VIDEOS_KEY = "wecan_saved_videos_v1";
 const STORAGE_METRICS_KEY = "wecan_dashboard_metrics_v1";
@@ -52,13 +55,6 @@ const DEFAULT_HASHTAGS = [
   "#shopee",
   "#xuhuong",
   "#kiemtienonline",
-];
-
-const WIZARD_STEPS: Array<{ step: WizardStep; label: string }> = [
-  { step: 1, label: "Bước 1 · Nguồn & Nội Dung" },
-  { step: 2, label: "Bước 2 · Định Dạng" },
-  { step: 3, label: "Bước 3 · MC & Giọng Đọc" },
-  { step: 4, label: "Bước 4 · Studio & Xuất Video" },
 ];
 
 function formatNowVi(): string {
@@ -81,6 +77,17 @@ function buildCaptionForProduct(product: ProductInfo, style?: VideoStyleConfig["
 }
 
 export default function App() {
+  const { tr } = useLanguage();
+  const { syncVideoToCloud, deleteVideoFromCloud } = useAuth();
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  const wizardSteps: Array<{ step: WizardStep; label: string; shortLabel: string }> = [
+    { step: 1, label: tr("Nguồn & Nội Dung", "Source & Content"), shortLabel: tr("Nguồn", "Source") },
+    { step: 2, label: tr("Định Dạng", "Format"), shortLabel: tr("Kiểu", "Format") },
+    { step: 3, label: tr("MC & Giọng Đọc", "Host & Voice"), shortLabel: tr("Giọng", "Voice") },
+    { step: 4, label: tr("Studio & Xuất", "Studio & Export"), shortLabel: tr("Studio", "Studio") },
+  ];
+
   const [activeTab, setActiveTab] = useState<AppTab>("create");
   const [wizardStep, setWizardStep] = useState<WizardStep>(1);
   const [newProjectKey, setNewProjectKey] = useState(0);
@@ -135,7 +142,12 @@ export default function App() {
       const raw = localStorage.getItem(STORAGE_VIDEOS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as SavedVideo[];
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return parsed.map((v) => ({
+            ...v,
+            duration: normalizeVideoDuration(v.duration),
+          }));
+        }
       }
     } catch {
       // ignore storage errors
@@ -221,7 +233,12 @@ export default function App() {
     setNewProjectKey((k) => k + 1);
     setActiveTab("create");
     setWizardStep(1);
-    showToast("Sẵn sàng tạo video mới — dán link: shopee, tiktok, youtube, web, tin tức,... ngay nhé!");
+    showToast(
+      tr(
+        "Sẵn sàng tạo video mới — dán link: shopee, tiktok, youtube, web, tin tức,... ngay nhé!",
+        "Ready for a new video — paste a link from Shopee, TikTok, YouTube, web, or news!"
+      )
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -439,16 +456,16 @@ export default function App() {
     const prod = product || DEFAULT_SCANNED_PRODUCT;
     setIsGenerating(true);
     setGenerationError(null);
-    setGenerationStageText("VidSale đang viết kịch bản...");
+    setGenerationStageText(tr("VidSale đang viết kịch bản...", "VidSale is writing your script..."));
     setGenerationProgress(18);
 
     const startTime = Date.now();
     const timer1 = window.setTimeout(() => {
-      setGenerationStageText("VidSale đang tạo giọng đọc...");
+      setGenerationStageText(tr("VidSale đang tạo giọng đọc...", "VidSale is generating voiceover..."));
       setGenerationProgress(52);
     }, 1500);
     const timer2 = window.setTimeout(() => {
-      setGenerationStageText("VidSale đang ghép ảnh thành video...");
+      setGenerationStageText(tr("VidSale đang ghép ảnh thành video...", "VidSale is assembling scenes into video..."));
       setGenerationProgress(82);
     }, 3200);
 
@@ -557,7 +574,12 @@ export default function App() {
       setGenerationVersion((v) => v + 1);
 
       await new Promise((resolve) => window.setTimeout(resolve, 450));
-      showToast("VidSale đã tạo xong kịch bản & giọng đọc AI — bấm Phát Video để xem & nghe ngay!");
+      showToast(
+        tr(
+          "VidSale đã tạo xong kịch bản & giọng đọc — bấm Phát Video để xem & nghe ngay!",
+          "Script & AI voiceover ready — click Play Video to preview now!"
+        )
+      );
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Đã xảy ra lỗi khi gọi Gemini API.";
@@ -655,12 +677,13 @@ export default function App() {
       }
       return [record, ...prev];
     });
+    void syncVideoToCloud(record);
     return record;
   };
 
   const handleSaveToMyVideos = () => {
     upsertCurrentVideo("Đã Tạo");
-    showToast("Đã lưu video vào mục Video Của Tôi!");
+    showToast(tr("Đã lưu video vào mục Video Của Tôi!", "Saved video to My Videos!"));
   };
 
   const [isDownloadingVideo, setIsDownloadingVideo] = useState(false);
@@ -668,7 +691,12 @@ export default function App() {
 
   const handleVideoDownloadedNotice = (fileName: string) => {
     upsertCurrentVideo("Đã Tải Xuống");
-    showToast(`Đã tải xuống video HD (${fileName}) và lưu vào Video Của Tôi!`);
+    showToast(
+      tr(
+        `Đã tải xuống video MP4 HD (${fileName}) và lưu vào Video Của Tôi!`,
+        `Downloaded HD MP4 video (${fileName}) and saved to My Videos!`
+      )
+    );
   };
 
   const handleDownloadVideo = async () => {
@@ -752,20 +780,21 @@ export default function App() {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
         onStartFreeVideo={handleStartFreeVideo}
+        onOpenAuthModal={() => setAuthModalOpen(true)}
         isPro={isPro}
         savedCount={savedVideos.length}
       />
 
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-7 sm:py-9">
+      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-5 sm:py-7">
         {activeTab === "create" && (
-          <div className="space-y-7">
-            {/* 4-Step Progress Bar */}
+          <div className="space-y-5 sm:space-y-6">
+            {/* Compact Single-Row 4-Step Progress Bar */}
             <nav
-              aria-label="Tiến trình tạo video 4 bước"
-              className="rounded-2xl border border-[#242430] bg-[#15151B] p-2"
+              aria-label={tr("Tiến trình tạo video 4 bước", "4-step video creation flow")}
+              className="rounded-xl border border-[#242430] bg-[#14141A] p-1.5"
             >
-              <ol className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-                {WIZARD_STEPS.map((item) => {
+              <ol className="grid grid-cols-4 gap-1 sm:gap-1.5">
+                {wizardSteps.map((item) => {
                   const isCurrent = wizardStep === item.step;
                   const isDone = wizardStep > item.step;
                   const enabled = canJumpToStep(item.step);
@@ -782,7 +811,7 @@ export default function App() {
                             setWizardStep(item.step);
                           }
                         }}
-                        className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                        className={`flex w-full items-center justify-center sm:justify-start gap-1.5 sm:gap-2.5 rounded-lg px-2 sm:px-3 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
                           isCurrent
                             ? "bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white"
                             : isDone
@@ -793,7 +822,7 @@ export default function App() {
                         }`}
                       >
                         <span
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold tabular-nums ${
+                          className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full font-mono text-[11px] sm:text-xs font-bold tabular-nums ${
                             isCurrent
                               ? "bg-black/25 text-white"
                               : isDone
@@ -801,9 +830,10 @@ export default function App() {
                                 : "bg-[#232330] text-zinc-400"
                           }`}
                         >
-                          {isDone ? <Check className="h-3.5 w-3.5" /> : item.step}
+                          {isDone ? <Check className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> : item.step}
                         </span>
-                        <span className="truncate">{item.label}</span>
+                        <span className="hidden md:inline truncate">{item.label}</span>
+                        <span className="md:hidden truncate">{item.shortLabel}</span>
                       </button>
                     </li>
                   );
@@ -817,6 +847,7 @@ export default function App() {
                 key={newProjectKey}
                 product={product}
                 activeFormat={styleConfig.style}
+                activeDuration={styleConfig.duration}
                 smartReadySummary={smartReadySummary}
                 onChangeProduct={(nextProduct) => {
                   if (nextProduct.id !== product?.id) {
@@ -865,9 +896,32 @@ export default function App() {
             )}
 
             {wizardStep === 4 && (
-              <div className="flex flex-col lg:flex-row items-start gap-7">
-                {/* Left Column 55%: Script Editor */}
-                <div className="w-full lg:w-[55%]">
+              <div className="flex flex-col lg:flex-row items-start gap-6 lg:gap-7">
+                {/* Preview First on Mobile, Sticky Right Column on Desktop */}
+                <div className="order-1 lg:order-2 w-full lg:w-[43%] lg:sticky lg:top-20">
+                  <VideoPreview
+                    product={activeProduct}
+                    scenes={scenes}
+                    activeSceneIndex={activeSceneIndex}
+                    onSelectSceneIndex={setActiveSceneIndex}
+                    avatar={activeAvatar}
+                    voice={avatarConfig.voice}
+                    readingSpeed={avatarConfig.speed}
+                    styleConfig={styleConfig}
+                    isPro={isPro}
+                    generationVersion={generationVersion}
+                    onRegenerateScript={handleGenerateVideoAI}
+                    isGenerating={isGenerating}
+                    onChangeVoice={handleChangeVoiceInStep4}
+                    onUploadRealClip={handleUploadRealClip}
+                    onOpenShareModal={() => setShareModalOpen(true)}
+                    onVideoDownloaded={handleVideoDownloadedNotice}
+                    onStartNewVideo={handleStartFreeVideo}
+                  />
+                </div>
+
+                {/* Script & Caption Workspace: Below Preview on Mobile, Left Column on Desktop */}
+                <div className="order-2 lg:order-1 w-full lg:w-[57%]">
                   <ScriptEditor
                     product={activeProduct}
                     scenes={scenes}
@@ -897,29 +951,6 @@ export default function App() {
                     onStartNewVideo={handleStartFreeVideo}
                   />
                 </div>
-
-                {/* Right Column 45%: Sticky TikTok 9:16 Preview */}
-                <div className="w-full lg:w-[45%]">
-                  <VideoPreview
-                    product={activeProduct}
-                    scenes={scenes}
-                    activeSceneIndex={activeSceneIndex}
-                    onSelectSceneIndex={setActiveSceneIndex}
-                    avatar={activeAvatar}
-                    voice={avatarConfig.voice}
-                    readingSpeed={avatarConfig.speed}
-                    styleConfig={styleConfig}
-                    isPro={isPro}
-                    generationVersion={generationVersion}
-                    onRegenerateScript={handleGenerateVideoAI}
-                    isGenerating={isGenerating}
-                    onChangeVoice={handleChangeVoiceInStep4}
-                    onUploadRealClip={handleUploadRealClip}
-                    onOpenShareModal={() => setShareModalOpen(true)}
-                    onVideoDownloaded={handleVideoDownloadedNotice}
-                    onStartNewVideo={handleStartFreeVideo}
-                  />
-                </div>
               </div>
             )}
           </div>
@@ -942,7 +973,8 @@ export default function App() {
             }
             onDeleteVideo={(id) => {
               setSavedVideos((prev) => prev.filter((v) => v.id !== id));
-              showToast("Đã xóa video khỏi danh sách.");
+              void deleteVideoFromCloud(id);
+              showToast(tr("Đã xóa video khỏi danh sách.", "Removed video from your library."));
             }}
             onCreateNew={handleStartFreeVideo}
           />
@@ -954,7 +986,7 @@ export default function App() {
             savedVideosCount={savedVideos.length}
             onUpdateMetrics={(next) => {
               setDashboardMetrics(next);
-              showToast("Đã cập nhật số liệu Dashboard thực tế!");
+              showToast(tr("Đã cập nhật số liệu Dashboard thực tế!", "Updated Dashboard metrics!"));
             }}
           />
         )}
@@ -964,11 +996,16 @@ export default function App() {
             isPro={isPro}
             onActivatePro={() => {
               setIsPro(true);
-              showToast("Chào mừng bạn đến với VidSale Pro! Đã mở khóa tải xuống Không Logo.");
+              showToast(
+                tr(
+                  "Chào mừng bạn đến với VidSale Pro! Đã mở khóa tải xuống Không Logo.",
+                  "Welcome to VidSale Pro! Watermark-free HD export unlocked."
+                )
+              );
             }}
             onDowngradeFree={() => {
               setIsPro(false);
-              showToast("Đã chuyển về chế độ gói Miễn Phí.");
+              showToast(tr("Đã chuyển về chế độ gói Miễn Phí.", "Switched back to the Free plan."));
             }}
           />
         )}
@@ -978,13 +1015,26 @@ export default function App() {
       <footer className="mt-14 border-t border-[#22222C] bg-[#0B0B0D]">
         <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 py-6 text-xs text-zinc-400">
           <p className="font-medium text-zinc-300">
-            VidSale Studio - AI Video Đa Định Dạng | Tin tức · Tóm tắt · Bán hàng · Review · Affiliate
+            {tr(
+              "VidSale — Studio Video Đa Định Dạng | Tin tức · Tóm tắt · Bán hàng · Review · Affiliate",
+              "VidSale — Multi-Format AI Video Studio | News · Summary · Sales · Review · Affiliate"
+            )}
           </p>
           <p className="text-zinc-500">
-            Hỗ trợ nguồn Shopee, TikTok, YouTube, Facebook & Web · Xuất video HD kèm giọng đọc tiếng Việt
+            {tr(
+              "Hỗ trợ nguồn Shopee, TikTok, YouTube, Facebook & Web · Xuất video MP4 HD kèm giọng đọc & phụ đề",
+              "Supports Shopee, TikTok, YouTube, Facebook & Web · Export HD MP4 with voiceover & synced captions"
+            )}
           </p>
         </div>
       </footer>
+
+      {/* Gmail / Facebook Authentication Modal */}
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccessToast={showToast}
+      />
 
       {/* Share to Facebook / TikTok Popup Modal */}
       {shareModalOpen && (
@@ -998,14 +1048,14 @@ export default function App() {
               <div className="flex items-center gap-2">
                 <Share2 className="h-5 w-5 text-[#EC4899]" />
                 <h2 className="text-base font-bold text-white">
-                  Chia Sẻ Lên Facebook / TikTok
+                  {tr("Chia Sẻ Lên Facebook / TikTok", "Share to Facebook / TikTok")}
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShareModalOpen(false)}
                 className="rounded-lg p-1.5 text-zinc-400 hover:text-white cursor-pointer"
-                aria-label="Đóng"
+                aria-label={tr("Đóng", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -1013,7 +1063,15 @@ export default function App() {
 
             <div className="space-y-3">
               <p className="text-xs text-zinc-400 leading-relaxed">
-                Sao chép đường dẫn chia sẻ nhanh cho video <strong className="text-white">{activeProduct.name}</strong> để đăng lên TikTok, Reels hoặc Facebook kèm giỏ hàng Shopee.
+                {tr(
+                  "Sao chép đường dẫn chia sẻ nhanh cho video",
+                  "Copy quick share link for"
+                )}{" "}
+                <strong className="text-white">{activeProduct.name}</strong>{" "}
+                {tr(
+                  "để đăng lên TikTok, Reels hoặc Facebook.",
+                  "to publish on TikTok, Reels, or Facebook."
+                )}
               </p>
 
               <div className="flex items-center gap-2">
@@ -1033,7 +1091,11 @@ export default function App() {
                   ) : (
                     <Copy className="h-3.5 w-3.5" />
                   )}
-                  <span>{copiedShareLink ? "Đã Copy" : "Copy Link"}</span>
+                  <span>
+                    {copiedShareLink
+                      ? tr("Đã Copy", "Copied")
+                      : tr("Copy Link", "Copy Link")}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1044,7 +1106,7 @@ export default function App() {
                 onClick={() => setShareModalOpen(false)}
                 className="rounded-xl border border-[#2F2F3E] px-4 py-2 text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer"
               >
-                Đóng
+                {tr("Đóng", "Close")}
               </button>
             </div>
           </div>

@@ -10,7 +10,7 @@ const CHORD_TABLES: Record<Exclude<BgmMood, "none">, number[][]> = {
     [174.61, 220.0, 261.63, 329.63],
     [196.0, 246.94, 293.66, 329.63],
     [164.81, 196.0, 246.94, 293.66],
-    [220.0, 261.63, 329.63, 392.0],
+    [220.0, 261.63, 293.66, 392.0],
   ],
   // Crisp modern newsroom pulse (Dm - Bb/D - C/D - A7sus4)
   news: [
@@ -28,9 +28,155 @@ const CHORD_TABLES: Record<Exclude<BgmMood, "none">, number[][]> = {
   ],
 };
 
+function scheduleStepOnContext(
+  ctx: BaseAudioContext,
+  filter: BiquadFilterNode,
+  mood: Exclude<BgmMood, "none">,
+  chords: number[][],
+  stepMs: number,
+  stepIdx: number,
+  t: number,
+  activeNodes?: Set<AudioNode>
+) {
+  const barIdx = Math.floor(stepIdx / 8) % chords.length;
+  const beatInBar = stepIdx % 8;
+  const chord = chords[barIdx];
+
+  // 1. Warm pad on downbeat of each bar
+  if (beatInBar === 0) {
+    const padDur = (stepMs * 8) / 1000;
+    chord.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = mood === "news" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(freq, t);
+
+      const peak = idx === 0 ? 0.28 : 0.16;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + padDur + 0.15);
+
+      osc.connect(g);
+      g.connect(filter);
+      if (activeNodes) {
+        activeNodes.add(osc);
+        osc.onended = () => activeNodes.delete(osc);
+      }
+      osc.start(t);
+      osc.stop(t + padDur + 0.2);
+    });
+  }
+
+  // 2. Rhythmic pulse / arpeggio accent (stays soft under speech)
+  if (mood === "news") {
+    const pulseOsc = ctx.createOscillator();
+    const pulseGain = ctx.createGain();
+    pulseOsc.type = "triangle";
+    const noteFreq = beatInBar % 2 === 0 ? chord[0] : chord[1] || chord[0] * 1.5;
+    pulseOsc.frequency.setValueAtTime(noteFreq, t);
+
+    const accent = beatInBar === 0 || beatInBar === 4 ? 0.24 : 0.12;
+    pulseGain.gain.setValueAtTime(0.0001, t);
+    pulseGain.gain.linearRampToValueAtTime(accent, t + 0.012);
+    pulseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+
+    pulseOsc.connect(pulseGain);
+    pulseGain.connect(filter);
+    if (activeNodes) {
+      activeNodes.add(pulseOsc);
+      pulseOsc.onended = () => activeNodes.delete(pulseOsc);
+    }
+    pulseOsc.start(t);
+    pulseOsc.stop(t + 0.17);
+  } else if (mood === "upbeat") {
+    if (beatInBar === 0 || beatInBar === 2 || beatInBar === 4 || beatInBar === 6) {
+      const pluck = ctx.createOscillator();
+      const pg = ctx.createGain();
+      pluck.type = "triangle";
+      const freq = chord[(beatInBar / 2) % chord.length] * 2;
+      pluck.frequency.setValueAtTime(freq, t);
+
+      pg.gain.setValueAtTime(0.0001, t);
+      pg.gain.linearRampToValueAtTime(0.14, t + 0.015);
+      pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+
+      pluck.connect(pg);
+      pg.connect(filter);
+      if (activeNodes) {
+        activeNodes.add(pluck);
+        pluck.onended = () => activeNodes.delete(pluck);
+      }
+      pluck.start(t);
+      pluck.stop(t + 0.25);
+    }
+  } else if (mood === "chill") {
+    if (beatInBar === 4) {
+      const bell = ctx.createOscillator();
+      const bg = ctx.createGain();
+      bell.type = "sine";
+      const freq = chord[chord.length - 1] * 2;
+      bell.frequency.setValueAtTime(freq, t);
+
+      bg.gain.setValueAtTime(0.0001, t);
+      bg.gain.linearRampToValueAtTime(0.11, t + 0.03);
+      bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+
+      bell.connect(bg);
+      bg.connect(filter);
+      if (activeNodes) {
+        activeNodes.add(bell);
+        bell.onended = () => activeNodes.delete(bell);
+      }
+      bell.start(t);
+      bell.stop(t + 0.7);
+    }
+  }
+}
+
+/**
+ * Schedules procedural background music across the entire duration of an OfflineAudioContext
+ * for fast offline MP4 audio rendering.
+ */
+export function scheduleOfflineProceduralBgm(
+  offlineCtx: OfflineAudioContext,
+  destNode: AudioNode,
+  mood: BgmMood | undefined,
+  totalDurationSec: number,
+  masterLevel = 0.075
+): void {
+  if (!mood || mood === "none" || totalDurationSec <= 0) return;
+
+  const bgmGain = offlineCtx.createGain();
+  const filter = offlineCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = mood === "news" ? 1150 : mood === "upbeat" ? 1350 : 950;
+  filter.Q.value = 0.7;
+
+  bgmGain.gain.setValueAtTime(0.0001, 0);
+  bgmGain.gain.linearRampToValueAtTime(masterLevel, Math.min(0.45, totalDurationSec * 0.1));
+  if (totalDurationSec > 0.6) {
+    bgmGain.gain.setValueAtTime(masterLevel, Math.max(0.5, totalDurationSec - 0.5));
+    bgmGain.gain.linearRampToValueAtTime(0.0001, totalDurationSec);
+  }
+
+  filter.connect(bgmGain);
+  bgmGain.connect(destNode);
+
+  const chords = CHORD_TABLES[mood];
+  const stepMs = mood === "news" ? 250 : mood === "upbeat" ? 310 : 520;
+  const stepSec = stepMs / 1000;
+  const totalSteps = Math.ceil(totalDurationSec / stepSec);
+
+  for (let stepIdx = 0; stepIdx < totalSteps; stepIdx++) {
+    const t = stepIdx * stepSec;
+    if (t >= totalDurationSec) break;
+    scheduleStepOnContext(offlineCtx, filter, mood, chords, stepMs, stepIdx, t);
+  }
+}
+
 /**
  * Starts a soft, voiceover-friendly procedural WebAudio background music bed
- * routed directly into `destNode` (works both in live preview and MediaRecorder export
+ * routed directly into `destNode` (works both in live preview and MediaRecorder fallback
  * with zero external audio CORS or network errors).
  */
 export function startProceduralBgm(
@@ -66,95 +212,7 @@ export function startProceduralBgm(
   const scheduleStep = () => {
     if (stopped || audioCtx.state === "closed") return;
     const t = audioCtx.currentTime + 0.02;
-    const barIdx = Math.floor(stepIdx / 8) % chords.length;
-    const beatInBar = stepIdx % 8;
-    const chord = chords[barIdx];
-
-    // 1. Warm pad on downbeat of each bar
-    if (beatInBar === 0) {
-      const padDur = (stepMs * 8) / 1000;
-      chord.forEach((freq, idx) => {
-        const osc = audioCtx.createOscillator();
-        const g = audioCtx.createGain();
-        osc.type = mood === "news" ? "triangle" : "sine";
-        osc.frequency.setValueAtTime(freq, t);
-
-        const peak = idx === 0 ? 0.28 : 0.16;
-        g.gain.setValueAtTime(0.0001, t);
-        g.gain.linearRampToValueAtTime(peak, t + 0.18);
-        g.gain.exponentialRampToValueAtTime(0.0001, t + padDur + 0.15);
-
-        osc.connect(g);
-        g.connect(filter);
-        activeNodes.add(osc);
-        osc.onended = () => activeNodes.delete(osc);
-        osc.start(t);
-        osc.stop(t + padDur + 0.2);
-      });
-    }
-
-    // 2. Rhythmic pulse / arpeggio accent (stays soft under speech)
-    if (mood === "news") {
-      // Crisp broadcast pulse on every 8th step
-      const pulseOsc = audioCtx.createOscillator();
-      const pulseGain = audioCtx.createGain();
-      pulseOsc.type = "triangle";
-      const noteFreq = beatInBar % 2 === 0 ? chord[0] : chord[1] || chord[0] * 1.5;
-      pulseOsc.frequency.setValueAtTime(noteFreq, t);
-
-      const accent = beatInBar === 0 || beatInBar === 4 ? 0.24 : 0.12;
-      pulseGain.gain.setValueAtTime(0.0001, t);
-      pulseGain.gain.linearRampToValueAtTime(accent, t + 0.012);
-      pulseGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-
-      pulseOsc.connect(pulseGain);
-      pulseGain.connect(filter);
-      activeNodes.add(pulseOsc);
-      pulseOsc.onended = () => activeNodes.delete(pulseOsc);
-      pulseOsc.start(t);
-      pulseOsc.stop(t + 0.17);
-    } else if (mood === "upbeat") {
-      // Light tropical/pop pluck on off-beats
-      if (beatInBar === 0 || beatInBar === 2 || beatInBar === 4 || beatInBar === 6) {
-        const pluck = audioCtx.createOscillator();
-        const pg = audioCtx.createGain();
-        pluck.type = "triangle";
-        const freq = chord[(beatInBar / 2) % chord.length] * 2;
-        pluck.frequency.setValueAtTime(freq, t);
-
-        pg.gain.setValueAtTime(0.0001, t);
-        pg.gain.linearRampToValueAtTime(0.14, t + 0.015);
-        pg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-
-        pluck.connect(pg);
-        pg.connect(filter);
-        activeNodes.add(pluck);
-        pluck.onended = () => activeNodes.delete(pluck);
-        pluck.start(t);
-        pluck.stop(t + 0.25);
-      }
-    } else if (mood === "chill") {
-      // Gentle Rhodes bell note on beat 4
-      if (beatInBar === 4) {
-        const bell = audioCtx.createOscillator();
-        const bg = audioCtx.createGain();
-        bell.type = "sine";
-        const freq = chord[chord.length - 1] * 2;
-        bell.frequency.setValueAtTime(freq, t);
-
-        bg.gain.setValueAtTime(0.0001, t);
-        bg.gain.linearRampToValueAtTime(0.11, t + 0.03);
-        bg.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
-
-        bell.connect(bg);
-        bg.connect(filter);
-        activeNodes.add(bell);
-        bell.onended = () => activeNodes.delete(bell);
-        bell.start(t);
-        bell.stop(t + 0.7);
-      }
-    }
-
+    scheduleStepOnContext(audioCtx, filter, mood, chords, stepMs, stepIdx, t, activeNodes);
     stepIdx++;
   };
 

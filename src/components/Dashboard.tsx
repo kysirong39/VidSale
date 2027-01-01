@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Edit3, Eye, Film, ShoppingBag, Wallet, X } from "lucide-react";
 import type { DashboardDayMetric } from "../types";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface DashboardProps {
   metrics: DashboardDayMetric[];
@@ -25,6 +26,7 @@ export function Dashboard({
   savedVideosCount,
   onUpdateMetrics,
 }: DashboardProps) {
+  const { tr } = useLanguage();
   const [chartKey, setChartKey] = useState<ChartMetricKey>("commission");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(metrics.length - 1);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -100,13 +102,16 @@ export function Dashboard({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-[#EC4899]">
-            Báo Cáo Hiệu Quả Affiliate
+            {tr("Báo Cáo Hiệu Quả Affiliate", "Affiliate Performance Analytics")}
           </p>
           <h1 className="mt-1.5 text-2xl sm:text-3xl font-extrabold text-white">
-            Dashboard 7 Ngày Gần Nhất
+            {tr("Dashboard 7 Ngày Gần Nhất", "Last 7 Days Dashboard")}
           </h1>
           <p className="mt-1 text-sm text-zinc-400">
-            Theo dõi video đã tạo, lượt xem và hoa hồng ước tính. Bạn có thể nhập tay số liệu thật từ Shopee / TikTok Seller bất kỳ lúc nào.
+            {tr(
+              "Theo dõi video đã tạo, lượt xem và hoa hồng ước tính. Bạn có thể nhập tay số liệu thật từ Shopee / TikTok Seller bất kỳ lúc nào.",
+              "Track created videos, views, and estimated commission. You can enter real Shopee / TikTok Seller metrics anytime."
+            )}
           </p>
         </div>
 
@@ -116,7 +121,7 @@ export function Dashboard({
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#7C3AED] bg-[#7C3AED]/15 px-4 py-2.5 text-sm font-semibold text-[#DDD6FE] hover:bg-[#7C3AED]/25 cursor-pointer whitespace-nowrap shrink-0"
         >
           <Edit3 className="h-4 w-4" />
-          <span>Nhập Tay Số Liệu Thật</span>
+          <span>{tr("Nhập Tay Số Liệu Thật", "Enter Real Metrics")}</span>
         </button>
       </div>
 
@@ -124,53 +129,53 @@ export function Dashboard({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-[#252532] bg-[#16161C] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Tổng số video đã tạo</span>
+            <span>{tr("Tổng số video đã tạo", "Total videos created")}</span>
             <Film className="h-4 w-4 text-[#7C3AED]" />
           </div>
           <p className="mt-3 font-mono text-3xl font-bold text-white tabular-nums">
             {totalVideos}
           </p>
           <p className="mt-1.5 text-xs text-zinc-400">
-            Trong 7 ngày gần nhất
+            {tr("Trong 7 ngày gần nhất", "In the last 7 days")}
           </p>
         </div>
 
         <div className="rounded-2xl border border-[#252532] bg-[#16161C] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Tổng lượt xem ước tính</span>
+            <span>{tr("Tổng lượt xem ước tính", "Estimated total views")}</span>
             <Eye className="h-4 w-4 text-[#EC4899]" />
           </div>
           <p className="mt-3 font-mono text-3xl font-bold text-white tabular-nums">
             {totalViews.toLocaleString("vi-VN")}
           </p>
           <p className="mt-1.5 text-xs text-zinc-400">
-            Trung bình {Math.round(totalViews / 7).toLocaleString("vi-VN")} lượt/ngày
+            {tr("Trung bình", "Avg.")} {Math.round(totalViews / 7).toLocaleString("vi-VN")} {tr("lượt/ngày", "views/day")}
           </p>
         </div>
 
         <div className="rounded-2xl border border-[#252532] bg-[#16161C] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Tổng đơn hàng ước tính</span>
+            <span>{tr("Tổng đơn hàng ước tính", "Estimated total orders")}</span>
             <ShoppingBag className="h-4 w-4 text-[#A78BFA]" />
           </div>
           <p className="mt-3 font-mono text-3xl font-bold text-white tabular-nums">
             {totalOrders.toLocaleString("vi-VN")}
           </p>
           <p className="mt-1.5 text-xs text-zinc-400">
-            Tỷ lệ chuyển đổi {totalViews > 0 ? ((totalOrders / totalViews) * 100).toFixed(2) : "0"}%
+            {tr("Tỷ lệ chuyển đổi", "Conversion rate")} {totalViews > 0 ? ((totalOrders / totalViews) * 100).toFixed(2) : "0"}%
           </p>
         </div>
 
         <div className="rounded-2xl border border-[#252532] bg-[#16161C] p-5">
           <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
-            <span>Tổng hoa hồng ước tính</span>
+            <span>{tr("Tổng hoa hồng ước tính", "Estimated commission")}</span>
             <Wallet className="h-4 w-4 text-[#FACC15]" />
           </div>
           <p className="mt-3 font-mono text-2xl sm:text-3xl font-bold text-[#FACC15] tabular-nums">
             {formatVnd(totalCommission)}
           </p>
           <p className="mt-1.5 text-xs text-zinc-400">
-            Bấm “Nhập Tay Số Liệu Thật” để cập nhật
+            {tr("Bấm “Nhập Tay Số Liệu Thật” để cập nhật", "Click “Enter Real Metrics” to update")}
           </p>
         </div>
       </div>
@@ -180,11 +185,11 @@ export function Dashboard({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-bold text-white">
-              Biểu đồ tăng trưởng 7 ngày gần nhất
+              {tr("Biểu đồ tăng trưởng 7 ngày gần nhất", "7-Day Growth Chart")}
             </h2>
             {activePoint && (
               <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-                Ngày {activePoint.item.day} ({activePoint.item.dateLabel}):{" "}
+                {tr("Ngày", "Day")} {activePoint.item.day} ({activePoint.item.dateLabel}):{" "}
                 <strong className="text-white font-mono">
                   {chartKey === "commission"
                     ? formatVnd(activePoint.item.commission)
@@ -208,7 +213,11 @@ export function Dashboard({
                     : "text-zinc-400 hover:text-white"
                 }`}
               >
-                {k === "commission" ? "Hoa hồng" : k === "views" ? "Lượt xem" : "Đơn hàng"}
+                {k === "commission"
+                  ? tr("Hoa hồng", "Commission")
+                  : k === "views"
+                    ? tr("Lượt xem", "Views")
+                    : tr("Đơn hàng", "Orders")}
               </button>
             ))}
           </div>
@@ -313,24 +322,26 @@ export function Dashboard({
       {/* Daily Data Breakdown Table */}
       <section className="rounded-2xl border border-[#252532] bg-[#16161C] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#252532]">
-          <h2 className="text-sm font-bold text-white">Chi tiết số liệu theo ngày</h2>
+          <h2 className="text-sm font-bold text-white">
+            {tr("Chi tiết số liệu theo ngày", "Daily Metrics Breakdown")}
+          </h2>
           <button
             type="button"
             onClick={openEditor}
             className="text-xs font-semibold text-[#C084FC] hover:text-white cursor-pointer"
           >
-            Chỉnh sửa bảng số liệu
+            {tr("Chỉnh sửa bảng số liệu", "Edit table")}
           </button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-[#252532] text-left text-xs text-zinc-400">
-                <th className="px-5 py-3 font-semibold">Ngày</th>
-                <th className="px-5 py-3 font-semibold text-right">Số Video</th>
-                <th className="px-5 py-3 font-semibold text-right">Lượt Xem</th>
-                <th className="px-5 py-3 font-semibold text-right">Đơn Hàng</th>
-                <th className="px-5 py-3 font-semibold text-right">Hoa Hồng</th>
+                <th className="px-5 py-3 font-semibold">{tr("Ngày", "Day")}</th>
+                <th className="px-5 py-3 font-semibold text-right">{tr("Số Video", "Videos")}</th>
+                <th className="px-5 py-3 font-semibold text-right">{tr("Lượt Xem", "Views")}</th>
+                <th className="px-5 py-3 font-semibold text-right">{tr("Đơn Hàng", "Orders")}</th>
+                <th className="px-5 py-3 font-semibold text-right">{tr("Hoa Hồng", "Commission")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#20202C]">
