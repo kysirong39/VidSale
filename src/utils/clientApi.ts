@@ -11,8 +11,11 @@ import {
   IMG_PANTS_DETAIL,
   IMG_PANTS_MAIN,
   IMG_PANTS_STREET,
+  getSixSceneTimeRanges,
+  normalizeVideoDuration,
   normalizeVideoFormat,
 } from "../data/mockData";
+import { normalizeVietnameseTtsText } from "./ttsPronunciation";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
@@ -560,7 +563,7 @@ export interface ClientScriptParams {
   sourceAuthor?: string;
   benefits: string[];
   style?: VideoStyleType;
-  duration?: 30 | 45 | 60;
+  duration?: number;
   tone?: string;
   variationSeed?: number;
 }
@@ -577,13 +580,8 @@ export interface ClientScriptResponse {
 }
 
 export function buildClientGeneratedScript(params: ClientScriptParams): ClientScriptResponse {
-  const duration = params.duration || 30;
-  const ranges =
-    duration === 45
-      ? ["0-4s", "4-14s", "14-37s", "37-45s"]
-      : duration === 60
-        ? ["0-5s", "5-18s", "18-50s", "50-60s"]
-        : ["0-3s", "3-10s", "10-25s", "25-30s"];
+  const duration = normalizeVideoDuration(params.duration);
+  const ranges = getSixSceneTimeRanges(duration);
 
   const name = params.productName.trim() || "Chủ đề nổi bật hôm nay";
   const price = params.price.trim() || "149.000đ";
@@ -597,19 +595,27 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
   const format = normalizeVideoFormat(params.style);
   const tone = params.tone || "Chân Thật - Gần Gũi";
   const seed = params.variationSeed ?? Math.floor(Math.random() * 3);
+  const extraDepth =
+    duration >= 75
+      ? " Nhờ vậy người xem có thêm dữ kiện rõ ràng để nhìn nhận toàn diện hơn và chủ động đưa ra lựa chọn phù hợp nhất cho mình."
+      : "";
 
   /* ----------------------------- 1. NEWS FORMAT ----------------------------- */
   if (format === "news") {
     const newsHooks = [
-      `Tin nóng vừa ghi nhận: ${name} đang trở thành tâm điểm chú ý trên mạng xã hội hôm nay!`,
-      `Điểm tin nhanh ${duration} giây: có gì đáng chú ý trong sự kiện ${name}?`,
-      `Thông tin mới nhất về ${name} khiến cộng đồng đặc biệt quan tâm ngay lúc này!`,
+      `Tin nóng vừa ghi nhận: ${name} đang trở thành tâm điểm chú ý trên mạng xã hội và giới chuyên môn trong bản tin ${duration} giây ngay sau đây!`,
+      `Điểm tin chuyên sâu ${duration} giây: điều gì đang thực sự diễn ra đằng sau câu chuyện ${name}?`,
+      `Thông tin mới nhất về ${name} đang khiến cộng đồng đặc biệt quan tâm với nhiều bước ngoặt đáng chú ý ngay lúc này!`,
     ];
-    const factsLine = desc
-      ? `${desc.slice(0, 170).replace(/[.,;]+$/, "")}.`
-      : `Theo các nguồn ghi nhận mới nhất, ${name} đang có bước chuyển đáng kể với nhiều dữ kiện quan trọng cần nắm rõ.`;
-    const impactLine = `Tóm gọn 3 điểm trọng tâm: thứ nhất, ${b1}; thứ hai, ${b2}; và đáng lưu ý nhất là ${b3}.`;
-    const outroLine = `Bạn đánh giá thế nào về diễn biến này? Hãy để lại bình luận phía dưới và theo dõi kênh để cập nhật bản tin nhanh mỗi ngày!`;
+    const factsLine =
+      (desc
+        ? `${desc.slice(0, 190).replace(/[.,;]+$/, "")}. `
+        : `Theo các nguồn ghi nhận mới nhất, ${name} đang có bước chuyển đáng kể với nhiều dữ kiện quan trọng cần nắm rõ. `) +
+      `Sự việc nhanh chóng tạo ra làn sóng theo dõi mạnh mẽ từ giới quan sát cũng như người dùng trong nước.${extraDepth}`;
+    const point1Line = `Đi sâu vào dữ kiện đầu tiên: ${b1}. Đây được xem là nguyên nhân trực tiếp lý giải vì sao diễn biến lần này lại thu hút sự chú ý lớn và tạo tác động nhanh đến vậy.`;
+    const point2Line = `Chưa dừng lại ở đó, một chi tiết rất đáng chú ý khác là ${b2}. Các động thái liên tiếp cho thấy xu hướng này đang lan rộng thay vì chỉ là câu chuyện đơn lẻ.${extraDepth}`;
+    const impactLine = `Về tác động thực tế thời gian tới, ${b3}. Giới chuyên gia nhận định đây là tín hiệu quan trọng mở ra nhiều cơ hội mới nhưng cũng đòi hỏi sự thích ứng nhanh chóng.`;
+    const outroLine = `Bạn đánh giá thế nào về diễn biến này? Hãy để lại bình luận phía dưới và bấm theo dõi kênh để cập nhật bản tin chuyên sâu mỗi ngày!`;
 
     return {
       scenes: [
@@ -626,19 +632,31 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
           visualNote: "Khung ảnh bối cảnh sự việc, chuyển động mượt mà",
         },
         {
-          label: "TÁC ĐỘNG & BỐI CẢNH",
+          label: "PHÂN TÍCH ĐIỂM CHÍNH 1",
           timeRange: ranges[2],
+          dialogue: point1Line,
+          visualNote: "Minh họa dữ kiện trọng tâm số 1 kèm phụ đề bản tin",
+        },
+        {
+          label: "PHÂN TÍCH ĐIỂM CHÍNH 2",
+          timeRange: ranges[3],
+          dialogue: point2Line,
+          visualNote: "Chuyển cảnh ảnh minh họa diễn biến thứ 2 trên thị trường",
+        },
+        {
+          label: "TÁC ĐỘNG & XU HƯỚNG",
+          timeRange: ranges[4],
           dialogue: impactLine,
-          visualNote: "Lần lượt minh họa 3 dữ kiện chính kèm phụ đề bản tin",
+          visualNote: "Bức tranh tác động thực tế và xu hướng sắp tới",
         },
         {
           label: "GÓC NHÌN & BÌNH LUẬN",
-          timeRange: ranges[3],
+          timeRange: ranges[5],
           dialogue: outroLine,
           visualNote: "Màn hình kết bản tin kêu gọi bình luận thảo luận",
         },
       ],
-      caption: `Điểm tin nhanh: ${name}\n- ${b1}\n- ${b2}\n- ${b3}\nBạn nghĩ sao về diễn biến này? Bình luận ngay bên dưới nhé!`,
+      caption: `Điểm tin chuyên sâu ${duration}s: ${name}\n- ${b1}\n- ${b2}\n- ${b3}\nBạn nghĩ sao về diễn biến này? Bình luận ngay bên dưới nhé!`,
       hashtags: ["#vidsale", "#tintuc", "#diemtin", "#xuhuong", "#capnhat", "#tinnhanh"],
     };
   }
@@ -646,15 +664,23 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
   /* --------------------------- 2. SUMMARY FORMAT ---------------------------- */
   if (format === "summary") {
     const sumHooks = [
-      `Tiết kiệm ngay 20 phút: đây là tóm tắt siêu gọn về ${name} chỉ trong ${duration} giây!`,
-      `Mình đã chắt lọc trọn bộ ${name} thành đúng 3 ý đắt giá nhất cho bạn!`,
-      `Không cần đọc hay xem quá dài — nắm ngay tinh túy của ${name} trong ${duration} giây nhé!`,
+      `Tiết kiệm ngay 20 phút đọc và xem: đây là bản tóm tắt đầy đủ về ${name} gói gọn trong đúng ${duration} giây!`,
+      `Mình đã chắt lọc trọn bộ nội dung ${name} thành 3 bài học đắt giá nhất giúp bạn nắm trọn trong ${duration} giây!`,
+      `Không cần mất hàng giờ tìm hiểu dàn trải — nắm ngay toàn bộ tinh túy của ${name} trong 1 phút cực dễ nhớ nhé!`,
     ];
-    const point1Line = `Ý cốt lõi đầu tiên bạn cần nhớ: ${b1}. ${
-      params.sourceAuthor ? `Đây là điểm nhấn quan trọng được chia sẻ từ ${params.sourceAuthor}.` : "Đây là nền tảng giúp hiểu nhanh toàn bộ nội dung."
-    }`;
-    const point23Line = `Tiếp theo ở ý thứ hai: ${b2}. Và bài học đắt giá nhất nằm ở điểm thứ ba: ${b3}.`;
-    const sumOutro = `Bấm lưu lại video này để áp dụng ngay khi cần, và bình luận chủ đề hoặc link tiếp theo bạn muốn mình tóm tắt nhé!`;
+    const contextLine =
+      (desc
+        ? `${desc.slice(0, 180).replace(/[.,;]+$/, "")}. `
+        : `Chủ đề ${name} có rất nhiều góc nhìn đáng giá, nhưng phần lớn người xem lại dễ bỏ sót những nguyên tắc cốt lõi nhất. `) +
+      `${
+        params.sourceAuthor
+          ? `Nội dung dưới đây được hệ thống hóa ngắn gọn từ chia sẻ của ${params.sourceAuthor}.`
+          : "Hãy cùng điểm qua từng ý quan trọng theo trình tự dễ áp dụng nhất ngay sau đây."
+      }${extraDepth}`;
+    const point1Line = `Ý cốt lõi đầu tiên bạn cần ghi nhớ thật kỹ: ${b1}. Đây chính là nền tảng giúp bạn hiểu đúng bản chất vấn đề ngay từ bước đầu mà không bị lan man.`;
+    const point2Line = `Chuyển sang bài học quan trọng thứ hai: ${b2}. Khi biết cách triển khai đều đặn từng bước nhỏ như vậy, kết quả thực tế sẽ rõ rệt hơn rất nhiều.${extraDepth}`;
+    const point3Line = `Và điểm đắt giá nhất nằm ở ý thứ ba: ${b3}. Đây là mảnh ghép quyết định giúp bạn biến kiến thức thành lợi thế thực tế bền vững.`;
+    const sumOutro = `Bấm lưu ngay video ${duration} giây này để xem lại khi cần, và bình luận chủ đề hoặc đường link tiếp theo bạn muốn mình tóm tắt nhé!`;
 
     return {
       scenes: [
@@ -662,28 +688,40 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
           label: "LUẬN ĐIỂM CHÍNH",
           timeRange: ranges[0],
           dialogue: sumHooks[seed % sumHooks.length],
-          visualNote: "Mở đầu mạnh với ảnh chủ đề và chỉ mục 3 ý chính",
+          visualNote: "Mở đầu mạnh với ảnh chủ đề và chỉ mục 6 phần tóm tắt",
+        },
+        {
+          label: "BỐI CẢNH & VẤN ĐỀ",
+          timeRange: ranges[1],
+          dialogue: contextLine,
+          visualNote: "Ảnh bối cảnh trực quan giúp người xem vào mạch ngay",
         },
         {
           label: "Ý CỐT LÕI 1",
-          timeRange: ranges[1],
+          timeRange: ranges[2],
           dialogue: point1Line,
           visualNote: "Ảnh minh họa rõ ràng cho ý cốt lõi số 1",
         },
         {
-          label: "Ý CỐT LÕI 2 & 3",
-          timeRange: ranges[2],
-          dialogue: point23Line,
-          visualNote: "Chuyển cảnh mượt minh họa ý 2 và bài học trọng tâm",
+          label: "Ý CỐT LÕI 2",
+          timeRange: ranges[3],
+          dialogue: point2Line,
+          visualNote: "Chuyển cảnh mượt minh họa ý cốt lõi số 2",
+        },
+        {
+          label: "Ý CỐT LÕI 3 ĐẮT GIÁ",
+          timeRange: ranges[4],
+          dialogue: point3Line,
+          visualNote: "Khung hình nhấn mạnh bài học số 3 quan trọng nhất",
         },
         {
           label: "ỨNG DỤNG & LƯU LẠI",
-          timeRange: ranges[3],
+          timeRange: ranges[5],
           dialogue: sumOutro,
           visualNote: "Tổng kết gọn gàng kèm lời nhắc lưu & theo dõi",
         },
       ],
-      caption: `Tóm tắt ${duration}s: ${name}\n1. ${b1}\n2. ${b2}\n3. ${b3}\nLưu ngay video để xem lại khi cần nhé!`,
+      caption: `Tóm tắt chuyên sâu ${duration}s: ${name}\n1. ${b1}\n2. ${b2}\n3. ${b3}\nLưu ngay video để xem lại khi cần nhé!`,
       hashtags: ["#vidsale", "#tomtat", "#kienthuc", "#hocnhanh", "#baihoc", "#xuhuong"],
     };
   }
@@ -691,13 +729,15 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
   /* ---------------------------- 3. SALES FORMAT ----------------------------- */
   if (format === "sales") {
     const salesHooks = [
-      `Đừng tốn thêm tiền mua đồ kém chất lượng nữa — ${name} giải quyết gọn vấn đề của bạn ngay hôm nay!`,
-      `Tại sao hơn ${sold} khách hàng đã chuyển sang dùng ${name} ngay từ lần đầu trải nghiệm?`,
-      `Tìm giải pháp vừa hiệu quả vừa tiết kiệm? Xem ngay lý do ${name} đang cháy hàng với giá ${price}!`,
+      `Đừng tốn thêm tiền mua đồ kém chất lượng nữa — dành đúng ${duration} giây xem ${name} giải quyết gọn vấn đề của bạn ra sao!`,
+      `Tại sao hơn ${sold} khách hàng đã chuyển sang dùng ${name} ngay từ lần đầu trải nghiệm? Xem hết 1 phút này bạn sẽ rõ ngay!`,
+      `Tìm giải pháp vừa hiệu quả lâu dài vừa tiết kiệm chi phí? Đây là lý do ${name} đang cháy hàng với giá chỉ ${price}!`,
     ];
-    const diffLine = `Khác hoàn toàn với những lựa chọn đại trà nhanh hỏng, ${name} được tối ưu để mang lại hiệu quả rõ rệt ngay từ lần dùng đầu: ${b1}.`;
-    const offerLine = `Chưa dừng lại ở đó, ${b2}; đồng thời ${b3}. Hơn ${sold} lượt mua với mức đánh giá ${rating} sao là minh chứng rõ nhất cho chất lượng!`;
-    const closeLine = `Ưu đãi đặc biệt hôm nay chỉ còn ${price}, số lượng suất giảm giá có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ ưu đãi nhé!`;
+    const painLine = `Nhiều khách hàng từng chia sẻ rằng họ đã thử đủ loại giải pháp giá rẻ đại trà nhưng chỉ dùng ít hôm đã xuống cấp, vừa mất thêm tiền thay mới vừa gây bất tiện trong sinh hoạt hằng ngày.${extraDepth}`;
+    const diffLine = `Khác hoàn toàn với những lựa chọn trôi nổi đó, ${name} được tối ưu từ những chi tiết nhỏ nhất để mang lại hiệu quả rõ rệt ngay từ lần dùng đầu tiên: ${b1}.`;
+    const featureLine = `Chưa dừng lại ở đó, sản phẩm còn ghi điểm lớn nhờ ${b2}; đồng thời ${b3}. Chỉ cần đầu tư một lần nhưng dùng bền bỉ suốt thời gian dài.${extraDepth}`;
+    const proofLine = `Minh chứng rõ ràng nhất chính là hơn ${sold} lượt đặt mua cùng mức đánh giá ${rating} sao từ khách hàng thực tế, đi kèm cam kết kiểm tra hàng minh bạch nên bạn hoàn toàn yên tâm.`;
+    const closeLine = `Ưu đãi đặc biệt hôm nay chỉ còn ${price}, số lượng suất giảm giá có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ mức giá tốt nhất nhé!`;
 
     return {
       scenes: [
@@ -708,20 +748,32 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
           visualNote: "Mở đầu đánh trúng nhu cầu, ảnh sản phẩm sắc nét nổi bật",
         },
         {
-          label: "GIẢI PHÁP KHÁC BIỆT",
+          label: "HỆ QUẢ & NHU CẦU",
           timeRange: ranges[1],
+          dialogue: painLine,
+          visualNote: "Khung ảnh cận cảnh nhấn mạnh lý do cần giải pháp tốt hơn",
+        },
+        {
+          label: "GIẢI PHÁP KHÁC BIỆT",
+          timeRange: ranges[2],
           dialogue: diffLine,
           visualNote: "Cận cảnh công năng và điểm khác biệt của sản phẩm",
         },
         {
-          label: "ƯU ĐÃI & CAM KẾT",
-          timeRange: ranges[2],
-          dialogue: offerLine,
-          visualNote: "Hiển thị lợi ích cốt lõi kèm điểm đánh giá uy tín",
+          label: "CHI TIẾT CÔNG NĂNG",
+          timeRange: ranges[3],
+          dialogue: featureLine,
+          visualNote: "Trình diễn cận cảnh 2 ưu điểm thiết thực khi dùng hằng ngày",
         },
         {
-          label: "CHỐT ĐƠN NGAY",
-          timeRange: ranges[3],
+          label: "BẰNG CHỨNG & CAM KẾT",
+          timeRange: ranges[4],
+          dialogue: proofLine,
+          visualNote: "Hiển thị số lượt bán & điểm đánh giá uy tín",
+        },
+        {
+          label: "ƯU ĐÃI & CHỐT ĐƠN",
+          timeRange: ranges[5],
           dialogue: closeLine,
           visualNote: "Thẻ giá ưu đãi nổi bật thúc đẩy chốt đơn ngay",
         },
@@ -735,19 +787,21 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
   if (format === "review") {
     const reviewHooks = tone.includes("Hài")
       ? [
-          `Ủa sao bây giờ mình mới chịu đặt thử ${name} giá ${price} về review vậy trời!`,
-          `Đặt ${name} về test thử cho mọi người khỏi bị hố — và kết quả bất ngờ thật sự!`,
-          `Review không che em ${name} giá ${price}: đáng tiền hay chỉ làm màu?`,
+          `Ủa sao bây giờ mình mới chịu đặt thử ${name} giá ${price} về review chi tiết trong ${duration} giây cho mọi người vậy trời!`,
+          `Đặt ${name} về test thật suốt cả tuần cho mọi người khỏi bị hố — và kết quả sau 1 phút đánh giá bất ngờ thật sự!`,
+          `Review không che em ${name} giá ${price} trong ${duration} giây: đáng tiền thật hay chỉ làm màu?`,
         ]
       : [
-          `Review thật lòng ${name} sau khi cầm thực tế trên tay: có đáng mua với giá ${price}?`,
-          `Mở hộp và test nhanh ${name} đang đạt ${rating} sao từ hơn ${sold} lượt mua!`,
-          `Ai đang phân vân ${name} thì xem ngay bài đánh giá thực tế trong ${duration} giây này nhé!`,
+          `Review thật lòng ${name} trong ${duration} giây sau khi cầm thực tế trên tay: liệu có đáng mua với giá ${price}?`,
+          `Mở hộp và kiểm chứng chi tiết ${name} đang đạt ${rating} sao từ hơn ${sold} lượt mua trên sàn!`,
+          `Ai đang phân vân ${name} thì dành đúng ${duration} giây xem hết bài đánh giá thực tế này trước khi chốt nhé!`,
         ];
 
-    const testLine = `Cảm nhận đầu tiên khi mở hộp và kiểm tra kỹ là độ hoàn thiện rất ổn trong tầm giá: ${b1}.`;
-    const prosLine = `Qua trải nghiệm thực tế mình chấm điểm cao ở 2 yếu tố: ${b2}; cộng thêm ${b3}. Rất hợp cho những bạn ưu tiên sự thực dụng và bền đẹp.`;
-    const verdictLine = `Chấm tổng thể cực đáng thử ở mức giá ${price}. Mình để sẵn đường dẫn tham khảo chính hãng ngay bên dưới cho bạn nào cần nhé!`;
+    const buildLine = `Ấn tượng đầu tiên ngay khi mở hộp và kiểm tra kỹ là độ hoàn thiện rất chỉn chu so với tầm giá: ${b1}. Tổng thể cầm chắc tay và sắc nét hơn hẳn kỳ vọng ban đầu.${extraDepth}`;
+    const testLine = `Khi đưa vào sử dụng thực tế mỗi ngày, điểm khiến mình hài lòng nhất chính là sự ổn định và tiện lợi: ${b2}. Mọi thao tác đều gọn gàng, mượt mà và đúng công năng công bố.`;
+    const prosLine = `Một điểm sáng vượt trội nữa giúp ${name} ăn điểm trong phân khúc là ${b3}. Dùng liên tục cả tuần vẫn giữ phong độ rất ổn, không hề bị cảm giác nhanh xuống cấp.${extraDepth}`;
+    const adviceLine = `Hiện sản phẩm đã đạt hơn ${sold} lượt mua với ${rating} sao đánh giá tích cực. Lưu ý nhỏ là bạn nhớ xem kỹ phân loại phù hợp nhu cầu để nhận về dùng ưng ý nhất nhé.`;
+    const verdictLine = `Tổng thể mình chấm cực xứng đáng trải nghiệm ở mức giá ${price}. Mình để sẵn thông tin tham khảo chính hãng ngay bên dưới cho bạn nào đang tìm hiểu thêm nhé!`;
 
     return {
       scenes: [
@@ -758,25 +812,37 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
           visualNote: "Cận cảnh mở hộp sản phẩm với chuyển động mượt",
         },
         {
-          label: "TEST THỰC TẾ",
+          label: "THIẾT KẾ & HOÀN THIỆN",
           timeRange: ranges[1],
-          dialogue: testLine,
+          dialogue: buildLine,
           visualNote: "Soi chi tiết chất liệu và độ hoàn thiện thực tế",
         },
         {
-          label: "ƯU ĐIỂM NỔI BẬT",
+          label: "TEST THỰC TẾ",
           timeRange: ranges[2],
-          dialogue: prosLine,
-          visualNote: "Trình diễn trải nghiệm thực tế kèm điểm đánh giá",
+          dialogue: testLine,
+          visualNote: "Trình diễn trải nghiệm sử dụng trực tiếp hằng ngày",
         },
         {
-          label: "KẾT LUẬN MUA",
+          label: "ĐIỂM SÁNG VƯỢT TRỘI",
           timeRange: ranges[3],
+          dialogue: prosLine,
+          visualNote: "Góc cận cảnh làm nổi bật ưu điểm đáng tiền nhất",
+        },
+        {
+          label: "AI NÊN MUA & LƯU Ý",
+          timeRange: ranges[4],
+          dialogue: adviceLine,
+          visualNote: "Hiển thị điểm đánh giá cao kèm lưu ý chân thật",
+        },
+        {
+          label: "CHẤM ĐIỂM & KẾT LUẬN",
+          timeRange: ranges[5],
           dialogue: verdictLine,
           visualNote: "Tổng kết mức giá và lời khuyên chân thành",
         },
       ],
-      caption: `Review thật lòng ${name} (giá ${price} · ${rating} sao)\n- ${b1}\n- ${b2}\n- ${b3}\nXem chi tiết sản phẩm ngay bên dưới nhé!`,
+      caption: `Review thật lòng ${duration}s ${name} (giá ${price} · ${rating} sao)\n- ${b1}\n- ${b2}\n- ${b3}\nXem chi tiết sản phẩm ngay bên dưới nhé!`,
       hashtags: ["#vidsale", "#review", "#mohop", "#danhgiathat", "#xuhuong", "#shopping"],
     };
   }
@@ -784,53 +850,66 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
   /* -------------------------- 5. AFFILIATE FORMAT --------------------------- */
   const affHooks = tone.includes("Hài")
     ? [
-        `Ủa sao bây giờ mình mới biết tới em ${name} giá chỉ ${price} này vậy trời!`,
-        `Cảnh báo đừng bấm vào giỏ hàng nếu bạn không muốn nghiện em ${name} này nha!`,
-        `Tưởng mua cho vui ai ngờ em ${name} giá ${price} này đỉnh hơn mong đợi luôn á!`,
+        `Ủa sao bây giờ mình mới biết tới em ${name} giá chỉ ${price} này vậy trời — xem hết ${duration} giây kẻo tiếc nha!`,
+        `Cảnh báo đừng bấm vào giỏ hàng nếu bạn chưa xem xong ${duration} giây review thật em ${name} siêu cuốn này nhé!`,
+        `Tưởng đặt mua cho vui ai ngờ em ${name} giá ${price} này dùng đỉnh hơn mong đợi luôn, để mình soi kỹ từng điểm nha!`,
       ]
     : tone.includes("Sang")
       ? [
-          `Lựa chọn thông minh trong tầm giá ${price}: vì sao ${name} bán hơn ${sold} lượt?`,
-          `Đánh giá nhanh ${name} đạt ${rating} sao: có xứng đáng chốt ngay hôm nay?`,
-          `3 lý do khiến ${name} liên tục đứng top bán chạy với mức giá chỉ ${price}.`,
+          `Lựa chọn thông minh trong tầm giá ${price}: vì sao ${name} bán hơn ${sold} lượt? Xem trọn ${duration} giây đánh giá chi tiết!`,
+          `Đánh giá chi tiết ${name} đạt ${rating} sao trong ${duration} giây: có xứng đáng chốt ngay hôm nay?`,
+          `3 lý do thực tế khiến ${name} liên tục đứng top bán chạy với mức giá ưu đãi chỉ ${price}.`,
         ]
       : [
-          `Đừng mua ${name} nếu bạn chưa xem hết ${duration} giây review thật này!`,
-          `Săn được em ${name} giá chỉ ${price} mà bán hơn ${sold} lượt trên sàn rồi mọi người ơi!`,
-          `Ai đang tìm ${name} ngon bổ rẻ thì dừng lại ${duration} giây xem ngay nha!`,
+          `Đừng vội mua ${name} nếu bạn chưa xem hết ${duration} giây review thật từ trải nghiệm trên tay này nhé!`,
+          `Săn được em ${name} giá chỉ ${price} mà bán hơn ${sold} lượt trên sàn rồi mọi người ơi — cùng mình kiểm chứng chi tiết nha!`,
+          `Ai đang tìm ${name} vừa đẹp vừa tiết kiệm thì dừng lại đúng ${duration} giây xem kỹ 3 điểm ăn tiền này nhé!`,
         ];
 
   const problemLine = tone.includes("Hài")
-    ? `Hồi trước mua mấy món rẻ rẻ toàn bị hố, dùng hai hôm là chán nên lần này mình soi cực kỹ trước khi gắn giỏ hàng cho mọi người.`
-    : `Trước đây nhiều bạn hay ngại đặt online vì sợ nhận về không đúng ảnh, chất lượng kém nên mình kiểm tra rất kỹ từng chi tiết.`;
+    ? `Hồi trước mua mấy món giá rẻ online mình cũng hay bị hố, dùng hai hôm là chán nên lần này trước khi gắn giỏ hàng cho mọi người mình phải đặt về soi kỹ từng đường nét.${extraDepth}`
+    : `Trước đây nhiều bạn rất ngại đặt hàng online vì sợ nhận về không đúng ảnh quảng cáo, chất liệu kém dùng vài hôm đã hỏng nên mình đã kiểm tra thật kỹ từng chi tiết trước khi chia sẻ.${extraDepth}`;
 
-  const solutionLine = `Nhưng cầm thực tế ${name} thì bất ngờ thật sự: ${b1}; ${b2}; đặc biệt ${b3}. Không lạ gì khi sản phẩm đã bán hơn ${sold} lượt với ${rating} sao đánh giá!`;
-
-  const ctaLine = `Hiện giá đang sale chỉ còn ${price}, số lượng mã giảm giá có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`;
+  const benefit1Line = `Bất ngờ đầu tiên ngay khi cầm ${name} trên tay chính là ${b1}. Khi đưa vào sử dụng thực tế mỗi ngày cảm nhận rõ sự chỉn chu và tiện lợi vượt xa tầm giá.`;
+  const benefit2Line = `Điểm thứ hai khiến mình đánh giá rất cao nằm ở độ hoàn thiện và trải nghiệm lâu dài: ${b2}. Dùng thường xuyên vẫn giữ được vẻ đẹp gọn gàng và cực kỳ bền bỉ.${extraDepth}`;
+  const benefit3Line = `Và yếu tố chốt hạ thuyết phục nhất chính là ${b3}. Không lạ gì khi sản phẩm đã đạt hơn ${sold} lượt bán cùng mức đánh giá ${rating} sao cực kỳ uy tín từ khách mua thật!`;
+  const ctaLine = `Hiện gian hàng đang chạy giá sale chỉ còn ${price}, số lượng mã giảm giá có hạn trong hôm nay. Bạn bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt kẻo hết ưu đãi nhé!`;
 
   return {
     scenes: [
       {
-        label: "HOOK",
+        label: "HOOK GIỮ CHÂN",
         timeRange: ranges[0],
         dialogue: affHooks[seed % affHooks.length],
-        visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ giữ chân 3 giây đầu",
+        visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ giữ chân người xem",
       },
       {
-        label: "VẤN ĐỀ",
+        label: "NỖI LO MUA ONLINE",
         timeRange: ranges[1],
         dialogue: problemLine,
         visualNote: "Cận cảnh chi tiết chất liệu và độ hoàn thiện thực tế",
       },
       {
-        label: "3 LỢI ÍCH + BẰNG CHỨNG",
+        label: "LỢI ÍCH 1 · TRẢI NGHIỆM THẬT",
         timeRange: ranges[2],
-        dialogue: solutionLine,
-        visualNote: "Trình diễn lần lượt 3 điểm mạnh kèm số liệu đã bán & đánh giá",
+        dialogue: benefit1Line,
+        visualNote: "Trình diễn điểm mạnh đầu tiên rõ nét khi sử dụng",
       },
       {
-        label: "CTA GIỎ HÀNG",
+        label: "LỢI ÍCH 2 · CHI TIẾT ĐÁNG TIỀN",
         timeRange: ranges[3],
+        dialogue: benefit2Line,
+        visualNote: "Góc ảnh cận cảnh khoe chất liệu và độ bền thực tế",
+      },
+      {
+        label: "LỢI ÍCH 3 + SOCIAL PROOF",
+        timeRange: ranges[4],
+        dialogue: benefit3Line,
+        visualNote: "Hiển thị lợi ích thứ 3 kèm số liệu đã bán & điểm đánh giá sao",
+      },
+      {
+        label: "CTA GIỎ HÀNG VÀNG",
+        timeRange: ranges[5],
         dialogue: ctaLine,
         visualNote: "Hiển thị giá sale nổi bật kèm kêu gọi bấm giỏ hàng góc trái",
       },
@@ -1180,9 +1259,51 @@ export async function searchProductImagesClient(
   const anglePool = isEditorial ? EDITORIAL_SEARCH_ANGLES : COMMERCIAL_SEARCH_ANGLES;
   const totalAngles = anglePool.length;
   const candidateQueries: string[] = [];
-  for (let i = 0; i < 10; i++) {
+  const seenQuery = new Set<string>();
+  const pushQ = (q: string) => {
+    const c = q.replace(/[?!.,;:()[\]"]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!c || seenQuery.has(c.toLowerCase())) return;
+    seenQuery.add(c.toLowerCase());
+    candidateQueries.push(c);
+  };
+
+  // Extract named Vietnamese banks / brands / companies first so multi-entity news headlines get spot-on photos!
+  const isBankTopic =
+    /(ngân hàng|bank|vietcombank|techcombank|hdbank|vpbank|vietinbank|bidv|agribank|sacombank|acb|tpbank|shb|vib|ocb|msb|\bmb\b)/i.test(
+      cleanQuery
+    );
+  const entities = cleanQuery.match(
+    /\b(?:Techcombank|Vietcombank|VietinBank|HDBank|VPBank|MBBank|MB\s*Bank|MB|Agribank|Sacombank|BIDV|ACB|TPBank|LPBank|SHB|VIB|OCB|MSB|SeABank|Eximbank|Petrovietnam|Vingroup|VinFast|Viettel|FPT|VNPT|Shopee|TikTok|YouTube|Samsung|Apple|iPhone|Tesla|OpenAI|Nvidia|Google)\b/gi
+  );
+  if (entities) {
+    for (const rawEnt of entities) {
+      const ent = rawEnt.trim();
+      if (/^mb$/i.test(ent) && isBankTopic) {
+        pushQ("MB Bank ngân hàng trụ sở");
+      } else if (isBankTopic) {
+        pushQ(`${ent} ngân hàng trụ sở`);
+      } else {
+        pushQ(`${ent} Việt Nam`);
+      }
+    }
+  }
+  if (isBankTopic) {
+    pushQ("ngân hàng Việt Nam trụ sở tài chính");
+    pushQ("giao dịch ngân hàng số Việt Nam");
+  }
+
+  const conciseCore = cleanQuery
+    .replace(/^(vì sao|tại sao|lần đầu tiên|bất ngờ|chấn động|nóng|tin nhanh|điểm tin)\s+/i, "")
+    .replace(/[?!.,;:()[\]"]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .slice(0, 6)
+    .join(" ");
+
+  for (let i = 0; i < 10 && candidateQueries.length < 10; i++) {
     const angle = anglePool[(i + seedOffset * 3) % totalAngles];
-    candidateQueries.push(angle ? `${cleanQuery} ${angle}` : cleanQuery);
+    pushQ(angle ? `${conciseCore || cleanQuery} ${angle}` : conciseCore || cleanQuery);
   }
 
   const verified = await Promise.all(
@@ -1343,7 +1464,7 @@ export async function buildClientScannedProductAsync(
     sourceAuthor,
     benefits: extractedBenefits,
     style: resolvedFormat,
-    duration: 30,
+    duration: 60,
     tone: profile.recommendedTone,
     variationSeed: 0,
   });
@@ -1442,7 +1563,8 @@ export async function synthesizeVietnameseTtsClient(
   text: string,
   voiceLabel: VoiceOption
 ): Promise<{ audioBase64: string; mimeType: string; chunkByteArrays: Uint8Array[] } | null> {
-  const chunks = splitVietnameseTtsChunksClient(text, 175);
+  const spokenText = normalizeVietnameseTtsText(text);
+  const chunks = splitVietnameseTtsChunksClient(spokenText, 175);
   if (chunks.length === 0) return null;
 
   const voiceCode = voiceLabel.includes("Nam") ? "BV075_streaming" : "BV074_streaming";
@@ -1505,7 +1627,7 @@ export function speakWithBrowserSpeech(
   }
   try {
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(normalizeVietnameseTtsText(text));
     utter.lang = "vi-VN";
     utter.rate = speed === "fast" ? 1.15 : speed === "slow" ? 0.9 : 1.02;
     utter.pitch = voiceLabel.includes("Nam") ? 0.9 : 1.08;

@@ -52,7 +52,7 @@ export type VideoStyleType = "affiliate" | "review" | "sales" | "news" | "summar
 
 export type PrimaryVideoFormat = "affiliate" | "review" | "sales" | "news" | "summary";
 
-export type VideoDuration = 30 | 45 | 60;
+export type VideoDuration = 60 | 75 | 90;
 export type VideoAspectRatio = "9:16" | "1:1" | "16:9";
 
 export type ScriptTone =
@@ -81,7 +81,7 @@ export interface VideoFormatSpec {
   shortName: string;
   tagline: string;
   framework: string;
-  structureSteps: [string, string, string, string];
+  structureSteps: string[];
   bestFor: string;
   isEditorial: boolean;
   defaultTone: ScriptTone;

@@ -8,6 +8,7 @@ import type {
   SavedVideo,
   ScriptScene,
   SourcePlatform,
+  VideoDuration,
   VideoFormatSpec,
   VideoStyleType,
 } from "../types";
@@ -117,6 +118,25 @@ export function getVideoFormatSpec(style?: VideoStyleType): VideoFormatSpec {
 
 export function isEditorialFormat(style?: VideoStyleType): boolean {
   return getVideoFormatSpec(style).isEditorial;
+}
+
+export function normalizeVideoDuration(duration?: number): VideoDuration {
+  if (duration && duration >= 85) return 90;
+  if (duration && duration >= 70) return 75;
+  return 60;
+}
+
+export function getSixSceneTimeRanges(
+  duration?: number
+): [string, string, string, string, string, string] {
+  const safe = normalizeVideoDuration(duration);
+  if (safe === 90) {
+    return ["0-10s", "10-26s", "26-44s", "44-62s", "62-78s", "78-90s"];
+  }
+  if (safe === 75) {
+    return ["0-8s", "8-22s", "22-37s", "37-52s", "52-65s", "65-75s"];
+  }
+  return ["0-7s", "7-18s", "18-30s", "30-42s", "42-52s", "52-60s"];
 }
 
 export interface SourcePlatformSpec {
@@ -242,7 +262,7 @@ export const DEFAULT_SCANNED_PRODUCT: ProductInfo = {
       label: "Đo form chuẩn 40–65kg",
       artVariant: "waistband",
       accentHex: "#38BDF8",
-      selected: false,
+      selected: true,
     },
   ],
 };
@@ -329,202 +349,272 @@ export const AD_TEMPLATE_HOOKS: AdTemplateHook[] = [
   {
     id: "tpl-affiliate-shock",
     format: "affiliate",
-    tag: "Affiliate Giỏ Hàng",
-    title: "Hook 3 giây giữ chân KOC",
+    tag: "Affiliate Giỏ Hàng 60s",
+    title: "Hook 3 giây giữ chân KOC (1 phút)",
     hookText:
-      "Đừng mua [Tên sản phẩm] nếu bạn chưa xem hết 3 điểm thật trong 30 giây này!",
+      "Đừng vội đặt mua [Tên sản phẩm] nếu bạn chưa xem hết 60 giây đánh giá thật từ trải nghiệm thực tế này!",
     scenes: [
       {
-        label: "HOOK",
-        timeRange: "0-3s",
+        label: "HOOK GIỮ CHÂN",
+        timeRange: "0-7s",
         dialogue:
-          "Đừng mua [Tên sản phẩm] nếu bạn chưa xem hết 3 điểm thật trong 30 giây này!",
+          "Đừng vội đặt mua [Tên sản phẩm] nếu bạn chưa xem hết 60 giây đánh giá thật này, vì có tới 3 chi tiết ít ai nói rõ trước khi chốt đơn!",
         visualNote: "Cận cảnh sản phẩm chuyển động zoom nhẹ + phụ đề vàng nổi bật",
       },
       {
-        label: "VẤN ĐỀ",
-        timeRange: "3-10s",
+        label: "NỖI LO MUA ONLINE",
+        timeRange: "7-18s",
         dialogue:
-          "Trước đây mua đồ online mình rất sợ hình một đằng hàng một nẻo, dùng vài hôm là xuống cấp nên lần này kiểm tra cực kỹ.",
+          "Trước đây mỗi lần đặt hàng online giá mềm mình cũng rất ngại cảnh hình quảng cáo lung linh nhưng nhận về lại kém chất lượng, dùng vài hôm đã xuống cấp nên lần này mình đặt về kiểm tra thật kỹ từng chi tiết nhỏ nhất.",
         visualNote: "Chuyển cảnh ảnh chi tiết chất liệu và hoàn thiện thực tế",
       },
       {
-        label: "3 LỢI ÍCH + BẰNG CHỨNG",
-        timeRange: "10-25s",
+        label: "LỢI ÍCH 1 · TRẢI NGHIỆM THẬT",
+        timeRange: "18-30s",
         dialogue:
-          "Nhưng cầm [Tên sản phẩm] trên tay thì bất ngờ thật sự: thiết kế đẹp chuẩn form, chất liệu bền mát, dùng cực tiện hằng ngày. Đã bán hàng chục nghìn lượt với đánh giá gần tuyệt đối!",
-        visualNote: "Lướt lần lượt 3 góc ảnh đẹp nhất kèm số lượt bán và điểm sao",
+          "Điểm cộng đầu tiên ngay khi cầm [Tên sản phẩm] trên tay là độ hoàn thiện gọn gàng và cảm giác chắc chắn vượt xa tầm giá. Khi dùng trực tiếp hằng ngày thấy rất tiện lợi, giải quyết gọn ngay nhu cầu mà không cần thao tác rườm rà.",
+        visualNote: "Góc quay cận cảnh điểm mạnh đầu tiên của sản phẩm",
       },
       {
-        label: "CTA GIỎ HÀNG",
-        timeRange: "25-30s",
+        label: "LỢI ÍCH 2 · CHI TIẾT ĐÁNG TIỀN",
+        timeRange: "30-42s",
         dialogue:
-          "Deal ưu đãi đang còn số lượng ít, bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết mã nhé!",
+          "Thứ hai là phần chất liệu và thiết kế cực kỳ tinh tế, giúp bạn sử dụng bền bỉ thời gian dài mà vẫn giữ được vẻ đẹp như mới. Mình đã thử dùng liên tục suốt cả tuần trong nhiều tình huống khác nhau mà vẫn giữ phong độ rất ổn định.",
+        visualNote: "Lướt góc ảnh thứ 4 khoe chất liệu và độ bền thực tế",
+      },
+      {
+        label: "LỢI ÍCH 3 + SOCIAL PROOF",
+        timeRange: "42-52s",
+        dialogue:
+          "Và điểm thuyết phục nhất chính là phản hồi thực tế từ cộng đồng: đã có hàng chục nghìn lượt đặt mua với mức đánh giá gần tuyệt đối, phần lớn khách hàng đều khen đúng mô tả và giao hàng rất nhanh.",
+        visualNote: "Hiển thị số lượt bán và điểm đánh giá sao uy tín",
+      },
+      {
+        label: "CTA GIỎ HÀNG VÀNG",
+        timeRange: "52-60s",
+        dialogue:
+          "Hiện gian hàng đang mở mã ưu đãi số lượng có hạn trong hôm nay. Bạn bấm ngay vào giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết suất giảm giá nhé!",
         visualNote: "Hiển thị giá sale nổi bật cạnh giỏ hàng góc trái",
       },
     ],
     caption:
-      "Review nhanh [Tên sản phẩm] đang cháy hàng trên sàn!\n- Thiết kế chuẩn đẹp, hoàn thiện chắc chắn\n- Trải nghiệm thực tế đúng như mô tả\n- Giá ưu đãi cực hời hôm nay\nBấm giỏ hàng góc trái để đặt ngay!",
+      "Review thật 60 giây [Tên sản phẩm] đang cháy hàng trên sàn!\n- Thiết kế chuẩn đẹp, hoàn thiện chắc chắn\n- Trải nghiệm thực tế đúng như mô tả\n- Giá ưu đãi cực hời hôm nay\nBấm giỏ hàng góc trái để đặt ngay!",
   },
   {
     id: "tpl-news-flash",
     format: "news",
-    tag: "Bản Tin Nhanh 60s",
-    title: "Điểm tin thời sự 5W1H",
+    tag: "Bản Tin Chuyên Sâu 60s",
+    title: "Điểm tin thời sự 5W1H (1 phút)",
     hookText:
-      "Tin nóng vừa cập nhật: [Tên sản phẩm] đang tạo ra thay đổi lớn khiến ai cũng phải chú ý!",
+      "Tin nóng vừa cập nhật: [Tên sản phẩm] đang tạo ra bước chuyển lớn khiến thị trường đặc biệt chú ý trong 60 giây điểm tin hôm nay!",
     scenes: [
       {
-        label: "TIÊU ĐIỂM",
-        timeRange: "0-4s",
+        label: "TIÊU ĐIỂM NÓNG",
+        timeRange: "0-7s",
         dialogue:
-          "Tin nóng vừa cập nhật: [Tên sản phẩm] đang trở thành tâm điểm chú ý với nhiều thay đổi đáng kể trong hôm nay.",
+          "Tin nóng vừa cập nhật: [Tên sản phẩm] đang trở thành tâm điểm thảo luận lớn nhất hôm nay với hàng loạt diễn biến mới tác động trực tiếp đến thị trường.",
         visualNote: "Thanh tiêu đề bản tin sắc nét cùng ảnh hiện trường / chủ đề chính",
       },
       {
         label: "DIỄN BIẾN 5W1H",
-        timeRange: "4-12s",
+        timeRange: "7-18s",
         dialogue:
-          "Theo thông tin mới ghi nhận, sự việc bắt đầu thu hút làn sóng quan tâm mạnh mẽ nhờ các con số và chính sách cập nhật trực tiếp ảnh hưởng tới người dùng.",
+          "Theo các thông tin chính thức mới công bố, sự việc bắt đầu nóng lên từ những bước đi chiến lược quy mô lớn, thu hút sự theo dõi sát sao của giới đầu tư, doanh nghiệp cũng như đông đảo người dùng trong nước.",
         visualNote: "Chuyển sang góc ảnh cận cảnh bối cảnh và dữ kiện chính",
       },
       {
-        label: "TÁC ĐỘNG THỰC TẾ",
-        timeRange: "12-25s",
+        label: "PHÂN TÍCH ĐIỂM CHÍNH 1",
+        timeRange: "18-30s",
         dialogue:
-          "Giới chuyên gia nhận định đây là bước ngoặt quan trọng: giúp tối ưu hiệu quả rõ rệt, mở ra cơ hội mới nhưng cũng đặt ra tiêu chuẩn cao hơn trong thời gian tới.",
-        visualNote: "Minh họa tác động đa chiều kèm phụ đề bản tin rõ ràng",
+          "Nhìn sâu vào dữ kiện đầu tiên, động lực cốt lõi đến từ nhu cầu mở rộng hệ sinh thái và nâng cao năng lực cạnh tranh dài hạn. Các con số công bố cho thấy tốc độ triển khai đang diễn ra nhanh hơn nhiều so với dự báo trước đó.",
+        visualNote: "Minh họa dữ kiện trọng tâm số 1 kèm phụ đề bản tin sắc gọn",
       },
       {
-        label: "KẾT LUẬN & THẢO LUẬN",
-        timeRange: "25-30s",
+        label: "PHÂN TÍCH ĐIỂM CHÍNH 2",
+        timeRange: "30-42s",
         dialogue:
-          "Bạn đánh giá thế nào về diễn biến này? Để lại ý kiến ở phần bình luận và bấm theo dõi kênh để cập nhật tin nhanh mỗi ngày!",
+          "Ở khía cạnh thứ hai, làn sóng dịch chuyển này không chỉ diễn ra đơn lẻ mà đang lan rộng thành xu hướng chung toàn ngành, buộc nhiều đơn vị liên quan phải nhanh chóng điều chỉnh kế hoạch để không bị bỏ lại phía sau.",
+        visualNote: "Chuyển cảnh ảnh minh họa phản ứng thị trường & bối cảnh rộng",
+      },
+      {
+        label: "TÁC ĐỘNG & XU HƯỚNG",
+        timeRange: "42-52s",
+        dialogue:
+          "Giới chuyên gia nhận định trong thời gian tới, người dùng và khách hàng cuối cùng sẽ được hưởng lợi từ nhiều dịch vụ tối ưu hơn, tuy nhiên mức độ sàng lọc và tiêu chuẩn vận hành cũng sẽ khắt khe hơn rất nhiều.",
+        visualNote: "Minh họa tác động thực tế đến người xem & xu hướng tương lai",
+      },
+      {
+        label: "GÓC NHÌN & BÌNH LUẬN",
+        timeRange: "52-60s",
+        dialogue:
+          "Bạn đánh giá thế nào về diễn biến đáng chú ý này? Hãy để lại góc nhìn của bạn ở phần bình luận bên dưới và bấm theo dõi kênh để cập nhật bản tin chuyên sâu mỗi ngày!",
         visualNote: "Tổng kết điểm tin và kêu gọi bình luận theo dõi kênh",
       },
     ],
     caption:
-      "Điểm tin nhanh: [Tên sản phẩm]\n- Diễn biến mới nhất theo chuẩn 5W1H\n- Tác động trực tiếp đến người dùng\n- Bạn nghĩ sao về thông tin này? Bình luận ngay bên dưới!",
+      "Điểm tin chuyên sâu 60s: [Tên sản phẩm]\n- Diễn biến mới nhất theo chuẩn 5W1H\n- Phân tích nguyên nhân & tác động thực tế\n- Bạn nghĩ sao về thông tin này? Bình luận ngay bên dưới!",
   },
   {
     id: "tpl-summary-yt",
     format: "summary",
-    tag: "Tóm Tắt 3 Ý Cốt Lõi",
-    title: "Cô đọng YouTube / Blog",
+    tag: "Tóm Tắt Chuyên Sâu 60s",
+    title: "Cô đọng YouTube / Blog (1 phút)",
     hookText:
-      "Mình đã xem hết nội dung về [Tên sản phẩm] và rút gọn đúng 3 ý đắt giá nhất cho bạn trong 30 giây!",
+      "Tiết kiệm ngay 20 phút đọc và xem: mình đã chắt lọc trọn bộ [Tên sản phẩm] thành 3 bài học đắt giá nhất trong đúng 1 phút!",
     scenes: [
       {
         label: "LUẬN ĐIỂM CHÍNH",
-        timeRange: "0-4s",
+        timeRange: "0-7s",
         dialogue:
-          "Tiết kiệm ngay 20 phút đọc và xem: đây là 3 ý đắt giá nhất từ chủ đề [Tên sản phẩm] bạn cần nắm ngay hôm nay.",
+          "Tiết kiệm ngay 20 phút đọc và xem: đây là bản tóm tắt đầy đủ và dễ nhớ nhất về [Tên sản phẩm] chỉ trong 60 giây dành riêng cho bạn.",
         visualNote: "Ảnh chủ đề sắc nét kèm chỉ mục điểm tóm tắt",
       },
       {
-        label: "Ý CỐT LÕI 1",
-        timeRange: "4-11s",
+        label: "BỐI CẢNH & VẤN ĐỀ",
+        timeRange: "7-18s",
         dialogue:
-          "Điểm đầu tiên cần nhớ là tư duy tập trung vào giá trị cốt lõi thay vì chạy theo số lượng dàn trải không hiệu quả.",
-        visualNote: "Chuyển cảnh ảnh minh họa ý 1 rõ ràng",
+          "Rất nhiều người tiếp cận chủ đề này thường bị quá tải vì thông tin dàn trải, khó biết nên bắt đầu từ đâu và yếu tố nào thực sự tạo ra khác biệt lớn nhất trong thực tế công việc hằng ngày.",
+        visualNote: "Ảnh bối cảnh trực quan giúp người xem đồng cảm vấn đề",
       },
       {
-        label: "Ý CỐT LÕI 2 & 3",
-        timeRange: "11-24s",
+        label: "Ý CỐT LÕI 1",
+        timeRange: "18-30s",
         dialogue:
-          "Thứ hai, hãy chuẩn hóa quy trình thành từng bước nhỏ để đo lường được ngay. Và thứ ba — điểm quan trọng nhất — là duy trì sự đều đặn mỗi ngày để tạo sức bật dài hạn.",
-        visualNote: "Lần lượt minh họa ý 2 và ý 3 với nhịp chuyển cảnh mượt",
+          "Bài học cốt lõi đầu tiên bạn cần ghi nhớ là luôn tập trung nguồn lực vào giá trị trọng tâm thay vì ôm đồm quá nhiều đầu việc cùng lúc. Khi xác định đúng đòn bẩy chính, hiệu quả sẽ tăng rõ rệt ngay từ tuần đầu tiên.",
+        visualNote: "Chuyển cảnh ảnh minh họa ý cốt lõi số 1 rõ ràng",
+      },
+      {
+        label: "Ý CỐT LÕI 2",
+        timeRange: "30-42s",
+        dialogue:
+          "Ý quan trọng thứ hai là chuẩn hóa mọi kiến thức thành quy trình từng bước nhỏ có thể đo lường được. Thay vì chờ hoàn hảo mới bắt đầu, hãy thử nghiệm nhanh, ghi nhận phản hồi thật và tối ưu liên tục sau mỗi vòng.",
+        visualNote: "Minh họa ý cốt lõi số 2 với nhịp chuyển cảnh mượt mà",
+      },
+      {
+        label: "Ý CỐT LÕI 3 ĐẮT GIÁ",
+        timeRange: "42-52s",
+        dialogue:
+          "Và điểm đắt giá nhất ở ý thứ ba chính là kỷ luật duy trì đều đặn mỗi ngày. Sự tích lũy bền bỉ trong vài tháng luôn mang lại kết quả vượt trội so với những nỗ lực bộc phát trong chốc lát.",
+        visualNote: "Khung hình nhấn mạnh bài học số 3 quan trọng nhất",
       },
       {
         label: "ỨNG DỤNG & LƯU LẠI",
-        timeRange: "24-30s",
+        timeRange: "52-60s",
         dialogue:
-          "Lưu ngay video này để xem lại khi cần, và bình luận chủ đề tiếp theo bạn muốn mình tóm tắt nhanh nhé!",
+          "Hãy bấm lưu ngay video 1 phút này để mở ra xem lại mỗi khi cần, và bình luận chủ đề hoặc đường link tiếp theo bạn muốn mình tóm tắt nhanh nhé!",
         visualNote: "Màn hình tổng kết kêu gọi lưu video và theo dõi",
       },
     ],
     caption:
-      "Tóm tắt siêu gọn trong 30 giây: [Tên sản phẩm]\n1. Nắm đúng tư duy cốt lõi\n2. Chuẩn hóa từng bước thực hành\n3. Duy trì đều đặn để tạo kết quả\nLưu lại để áp dụng ngay hôm nay!",
+      "Tóm tắt chuyên sâu trong 60 giây: [Tên sản phẩm]\n1. Nắm đúng tư duy cốt lõi\n2. Chuẩn hóa từng bước thực hành\n3. Duy trì đều đặn để tạo kết quả\nLưu lại để áp dụng ngay hôm nay!",
   },
   {
     id: "tpl-sales-pas",
     format: "sales",
-    tag: "Bán Hàng PAS / AIDA",
-    title: "Chốt đơn chuyển đổi cao",
+    tag: "Bán Hàng PAS / AIDA 60s",
+    title: "Chốt đơn chuyển đổi cao (1 phút)",
     hookText:
-      "Nếu bạn vẫn đang mất thời gian vì vấn đề cũ, [Tên sản phẩm] chính là giải pháp giúp xử lý gọn trong 1 phút!",
+      "Nếu bạn vẫn đang tốn thời gian và chi phí vì vấn đề cũ, xem hết 1 phút này để thấy [Tên sản phẩm] xử lý triệt để ra sao!",
     scenes: [
       {
         label: "NỖI ĐAU KHÁCH HÀNG",
-        timeRange: "0-4s",
+        timeRange: "0-7s",
         dialogue:
-          "Có phải bạn từng tốn rất nhiều tiền mua đủ loại giải pháp nhưng vẫn không giải quyết triệt để được vấn đề hằng ngày?",
+          "Có phải bạn từng tốn khá nhiều tiền mua đủ loại sản phẩm tương tự nhưng vẫn không giải quyết triệt để được vấn đề khó chịu mỗi ngày?",
         visualNote: "Mở đầu mạnh mẽ, khung ảnh sản phẩm sắc nét nổi bật",
       },
       {
-        label: "GIẢI PHÁP KHÁC BIỆT",
-        timeRange: "4-12s",
+        label: "HỆ QUẢ & NHU CẦU",
+        timeRange: "7-18s",
         dialogue:
-          "Đó là lý do [Tên sản phẩm] được thiết kế tối ưu từ chi tiết nhỏ nhất: giải quyết thẳng gốc rễ vấn đề, thao tác đơn giản ai cũng dùng hiệu quả ngay lần đầu.",
+          "Càng dùng các lựa chọn đại trà kém chất lượng, bạn không chỉ mất thêm chi phí thay mới liên tục mà còn tốn thời gian và cảm thấy cực kỳ bất tiện mỗi khi cần sử dụng gấp trong sinh hoạt hằng ngày.",
+        visualNote: "Khung hình cận cảnh làm rõ nhu cầu thực tế của khách hàng",
+      },
+      {
+        label: "GIẢI PHÁP KHÁC BIỆT",
+        timeRange: "18-30s",
+        dialogue:
+          "Đó chính là lý do [Tên sản phẩm] được nghiên cứu và tối ưu từ những chi tiết nhỏ nhất: xử lý thẳng vào gốc rễ vấn đề, thao tác đơn giản đến mức ai cũng có thể dùng hiệu quả ngay từ lần đầu tiên.",
         visualNote: "Cận cảnh công năng và chi tiết hoàn thiện cao cấp",
       },
       {
-        label: "ƯU ĐÃI & CAM KẾT",
-        timeRange: "12-24s",
+        label: "CHI TIẾT CÔNG NĂNG",
+        timeRange: "30-42s",
         dialogue:
-          "Không chỉ bền đẹp vượt trội, sản phẩm còn đi kèm chính sách đổi trả minh bạch và mức giá ưu đãi cực tốt dành riêng cho khách đặt trong hôm nay.",
-        visualNote: "Hiển thị bằng chứng khách hàng hài lòng & giá ưu đãi",
+          "Điểm tạo nên sự khác biệt nằm ở độ bền vượt trội, chất liệu an toàn thân thiện và thiết kế thông minh tiết kiệm tối đa thời gian cho người dùng bận rộn. Mua một lần nhưng dùng bền bỉ suốt thời gian dài.",
+        visualNote: "Trình diễn cận cảnh các ưu điểm sử dụng thực tế",
       },
       {
-        label: "CHỐT ĐƠN NGAY",
-        timeRange: "24-30s",
+        label: "BẰNG CHỨNG & CAM KẾT",
+        timeRange: "42-52s",
         dialogue:
-          "Số lượng ưu đãi hôm nay có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ suất giá tốt nhất nhé!",
+          "Không phải lời quảng cáo suông, hàng chục nghìn khách hàng đã tin chọn và để lại đánh giá gần tuyệt đối, đi kèm chính sách kiểm tra hàng và hỗ trợ đổi trả minh bạch nên bạn hoàn toàn yên tâm.",
+        visualNote: "Hiển thị bằng chứng khách hàng hài lòng & cam kết uy tín",
+      },
+      {
+        label: "ƯU ĐÃI & CHỐT ĐƠN",
+        timeRange: "52-60s",
+        dialogue:
+          "Đặc biệt trong hôm nay đang có mức giá ưu đãi cực tốt với số lượng suất giảm giá có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ suất giá hời nhất nhé!",
         visualNote: "Giá ưu đãi nổi bật + kêu gọi hành động rõ ràng",
       },
     ],
     caption:
-      "Giải pháp tối ưu cho bạn: [Tên sản phẩm]\n- Xử lý nhanh gọn vấn đề hằng ngày\n- Chất lượng bền bỉ, bảo hành rõ ràng\n- Ưu đãi đặc biệt trong hôm nay\nInbox hoặc bấm đặt hàng ngay bên dưới!",
+      "Giải pháp tối ưu trong 60s cho bạn: [Tên sản phẩm]\n- Xử lý nhanh gọn vấn đề hằng ngày\n- Chất lượng bền bỉ, bảo hành rõ ràng\n- Ưu đãi đặc biệt trong hôm nay\nInbox hoặc bấm đặt hàng ngay bên dưới!",
   },
   {
     id: "tpl-review-honest",
     format: "review",
-    tag: "Review Thực Tế",
-    title: "Đánh giá có tâm, tăng tin cậy",
+    tag: "Review Thực Tế 60s",
+    title: "Đánh giá có tâm, tăng tin cậy (1 phút)",
     hookText:
-      "Trải nghiệm thật [Tên sản phẩm] sau 7 ngày dùng: điều gì khen và điều gì cần lưu ý?",
+      "Trải nghiệm thật [Tên sản phẩm] suốt 7 ngày qua: điều gì đáng khen và điều gì cần lưu ý trước khi mua?",
     scenes: [
       {
         label: "MỞ HỘP & ẤN TƯỢNG",
-        timeRange: "0-4s",
+        timeRange: "0-7s",
         dialogue:
-          "Mình vừa tự tay trải nghiệm [Tên sản phẩm] suốt 7 ngày qua — và đây là đánh giá thật lòng không tâng bốc!",
+          "Mình vừa tự tay đặt mua và trải nghiệm [Tên sản phẩm] suốt 7 ngày qua — và đây là 60 giây đánh giá thật lòng không tâng bốc!",
         visualNote: "Cầm sản phẩm thực tế, chuyển động zoom mượt mà",
       },
       {
+        label: "THIẾT KẾ & HOÀN THIỆN",
+        timeRange: "7-18s",
+        dialogue:
+          "Ấn tượng đầu tiên ngay khi mở hộp là cách đóng gói rất cẩn thận, tổng thể sản phẩm nhìn gọn gàng, chắc tay và sắc nét hơn hẳn so với kỳ vọng ban đầu của mình trong phân khúc giá này.",
+        visualNote: "Cận cảnh góc chi tiết kiểm chứng chất liệu & hoàn thiện",
+      },
+      {
         label: "TEST THỰC TẾ",
-        timeRange: "4-12s",
+        timeRange: "18-30s",
         dialogue:
-          "Điểm cộng đầu tiên ngay khi mở hộp là độ hoàn thiện rất chỉn chu, cảm giác cầm nắm chắc chắn và vận hành mượt hơn mong đợi trong tầm giá.",
-        visualNote: "Cận cảnh góc chi tiết kiểm chứng chất liệu",
+          "Khi đưa vào sử dụng thực tế hằng ngày, điểm mình hài lòng nhất là độ ổn định và sự tiện dụng. Mọi thao tác đều trơn tru, tiết kiệm thời gian rõ rệt và đáp ứng rất tốt đúng công năng mà hãng công bố.",
+        visualNote: "Trình diễn trải nghiệm sử dụng trực tiếp trong thực tế",
       },
       {
-        label: "ƯU ĐIỂM & AI NÊN MUA",
-        timeRange: "12-24s",
+        label: "ĐIỂM SÁNG VƯỢT TRỘI",
+        timeRange: "30-42s",
         dialogue:
-          "Dùng thực tế thấy cực hợp cho những bạn cần sự gọn gàng, hiệu quả và tiết kiệm. Lưu ý nhỏ là nhớ chọn đúng phân loại phù hợp nhu cầu để dùng sướng nhất nhé.",
-        visualNote: "Trình diễn trải nghiệm thực tế kèm điểm đánh giá cao",
+          "So sánh với vài sản phẩm cùng tầm tiền mình từng dùng trước đây, [Tên sản phẩm] ăn điểm ở độ bền sau nhiều lần sử dụng liên tục mà không bị xuống form hay giảm hiệu quả chút nào.",
+        visualNote: "Góc cận cảnh làm nổi bật ưu điểm đáng tiền nhất",
       },
       {
-        label: "KẾT LUẬN",
-        timeRange: "24-30s",
+        label: "AI NÊN MUA & LƯU Ý",
+        timeRange: "42-52s",
         dialogue:
-          "Chấm tổng thể 9 trên 10 điểm trong tầm giá này! Mình để sẵn thông tin tham khảo bên dưới cho bạn nào đang tìm nhé.",
+          "Một lưu ý nhỏ thật lòng là bạn nhớ xem kỹ phân loại và kích thước phù hợp đúng nhu cầu của mình trước khi đặt. Nếu bạn ưu tiên sự bền đẹp, thực dụng và tiết kiệm thì đây là lựa chọn rất hợp lý.",
+        visualNote: "Hiển thị điểm đánh giá cao cùng lời khuyên chọn phân loại",
+      },
+      {
+        label: "CHẤM ĐIỂM & KẾT LUẬN",
+        timeRange: "52-60s",
+        dialogue:
+          "Tổng thể mình chấm 9 trên 10 điểm trong tầm giá hiện tại! Mình có để sẵn thông tin tham khảo chính hãng ngay bên dưới cho bạn nào đang tìm hiểu thêm nhé.",
         visualNote: "Tổng kết mức giá và lời khuyên mua sắm chân thành",
       },
     ],
     caption:
-      "Review thật lòng sau 7 ngày dùng [Tên sản phẩm]\n- Hoàn thiện tốt, dùng mượt trong tầm giá\n- Phù hợp nhu cầu sử dụng hằng ngày\n- Tổng điểm: 9/10 đáng trải nghiệm!\nXem chi tiết ngay bên dưới nhé.",
+      "Review thật lòng 60s sau 7 ngày dùng [Tên sản phẩm]\n- Hoàn thiện tốt, dùng mượt trong tầm giá\n- Phù hợp nhu cầu sử dụng hằng ngày\n- Tổng điểm: 9/10 đáng trải nghiệm!\nXem chi tiết ngay bên dưới nhé.",
   },
 ];
 
@@ -535,7 +625,7 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     category: "Tin Tức",
     format: "news",
     sourcePlatform: "web",
-    price: "Điểm tin 45s",
+    price: "Điểm tin 60s",
     originalPrice: "",
     commissionRate: "Viral cao",
     commissionAmount: "Kênh Tin Tức",
@@ -559,7 +649,7 @@ export const IDEA_PRODUCTS: IdeaProduct[] = [
     category: "Tóm Tắt",
     format: "summary",
     sourcePlatform: "youtube",
-    price: "Tóm tắt 45s",
+    price: "Tóm tắt 60s",
     originalPrice: "",
     commissionRate: "Giữ chân cao",
     commissionAmount: "Kênh Kiến Thức",
@@ -834,24 +924,26 @@ export const INITIAL_DASHBOARD_METRICS: DashboardDayMetric[] = [
 export function buildDefaultScenes(
   product: ProductInfo,
   voice: SavedVideo["voice"],
-  duration: 30 | 45 | 60 = 30,
+  duration: VideoDuration = 60,
   style: VideoStyleType = product.recommendedFormat || "affiliate"
 ): ScriptScene[] {
-  const ranges =
-    duration === 45
-      ? ["0-4s", "4-14s", "14-37s", "37-45s"]
-      : duration === 60
-        ? ["0-5s", "5-18s", "18-50s", "50-60s"]
-        : ["0-3s", "3-10s", "10-25s", "25-30s"];
+  const safeDuration = normalizeVideoDuration(duration);
+  const ranges = getSixSceneTimeRanges(safeDuration);
 
   const selectedImgs = product.images.filter((img) => img.selected);
+  const pool = selectedImgs.length > 0 ? selectedImgs : product.images;
   const pickImg = (idx: number) =>
-    selectedImgs[idx % Math.max(selectedImgs.length, 1)]?.id || product.images[0]?.id || "img-1";
+    pool[idx % Math.max(pool.length, 1)]?.id || product.images[0]?.id || "img-1";
 
   const format = normalizeVideoFormat(style);
   const b1 = product.benefits[0]?.trim() || "Điểm nổi bật thứ nhất rất đáng chú ý";
   const b2 = product.benefits[1]?.trim() || "Chi tiết quan trọng tiếp theo tạo sự khác biệt";
   const b3 = product.benefits[2]?.trim() || "Lợi ích cốt lõi mang lại giá trị rõ rệt";
+  const desc = product.description?.trim() || "";
+  const extraDepth =
+    safeDuration >= 75
+      ? " Nhờ đó người xem có được góc nhìn toàn diện, rõ ràng và dễ dàng áp dụng hoặc đưa ra quyết định chính xác hơn trong thực tế."
+      : "";
 
   if (format === "news") {
     return [
@@ -859,7 +951,7 @@ export function buildDefaultScenes(
         id: "scene-1",
         label: "TIÊU ĐIỂM NÓNG",
         timeRange: ranges[0],
-        dialogue: `Tin đáng chú ý hôm nay: ${product.name} đang thu hút sự quan tâm lớn của cộng đồng!`,
+        dialogue: `Tin đáng chú ý hôm nay: ${product.name} đang thu hút sự quan tâm đặc biệt lớn của cộng đồng và giới chuyên môn trong bản tin ${safeDuration} giây ngay sau đây!`,
         visualNote: "Khung hình tin tức sắc nét kèm thanh tiêu đề thời sự nổi bật",
         imageId: pickImg(0),
         voice,
@@ -869,28 +961,48 @@ export function buildDefaultScenes(
         label: "DIỄN BIẾN 5W1H",
         timeRange: ranges[1],
         dialogue:
-          product.description?.trim() ||
-          `Theo thông tin mới cập nhật, ${product.name} ghi nhận nhiều diễn biến đáng chú ý ảnh hưởng trực tiếp tới người dùng.`,
+          (desc
+            ? `${desc.replace(/[.;]+$/, "")}. `
+            : `Theo thông tin mới ghi nhận, ${product.name} đang ghi nhận nhiều diễn biến đáng chú ý ảnh hưởng trực tiếp tới thị trường và người dùng. `) +
+          `Diễn biến này nhanh chóng trở thành chủ đề được thảo luận sôi nổi trên nhiều diễn đàn và mặt báo kinh tế.${extraDepth}`,
         visualNote: "Ảnh bối cảnh sự việc, chuyển động mượt tăng nhịp bản tin",
         imageId: pickImg(1),
         voice,
       },
       {
         id: "scene-3",
-        label: "TÁC ĐỘNG & BỐI CẢNH",
+        label: "PHÂN TÍCH ĐIỂM CHÍNH 1",
         timeRange: ranges[2],
-        dialogue: `Cụ thể có 3 điểm chính cần nắm: thứ nhất, ${b1}; thứ hai, ${b2}; và quan trọng nhất, ${b3}.`,
-        visualNote: "Lần lượt minh họa 3 dữ kiện chính kèm phụ đề bản tin sắc gọn",
+        dialogue: `Điểm trọng tâm đầu tiên cần nắm rõ: ${b1}. Đây được xem là yếu tố nền tảng lý giải vì sao câu chuyện lần này lại tạo ra sức hút mạnh mẽ và thay đổi nhanh đến vậy trên thị trường.`,
+        visualNote: "Minh họa dữ kiện cốt lõi số 1 kèm phụ đề bản tin sắc gọn",
         imageId: pickImg(2),
         voice,
       },
       {
         id: "scene-4",
-        label: "GÓC NHÌN & BÌNH LUẬN",
+        label: "PHÂN TÍCH ĐIỂM CHÍNH 2",
         timeRange: ranges[3],
-        dialogue: `Bạn nhìn nhận thế nào về thông tin này? Hãy để lại bình luận phía dưới và theo dõi kênh để cập nhật điểm tin nhanh mỗi ngày!`,
-        visualNote: "Tổng kết bản tin và kêu gọi bình luận tương tác",
+        dialogue: `Chưa dừng lại ở đó, diễn biến thứ hai đáng theo dõi là ${b2}. Các số liệu cập nhật mới nhất cho thấy quy mô và tốc độ triển khai đang vượt xa những dự báo trước đây.${extraDepth}`,
+        visualNote: "Chuyển cảnh góc hình minh họa dữ kiện số 2 trực quan",
         imageId: pickImg(3),
+        voice,
+      },
+      {
+        id: "scene-5",
+        label: "TÁC ĐỘNG & XU HƯỚNG",
+        timeRange: ranges[4],
+        dialogue: `Ở góc độ tác động dài hạn, ${b3}. Giới phân tích nhận định xu hướng này sẽ tiếp tục định hình lại cuộc chơi và mang tới nhiều thay đổi rõ rệt cho người dùng trong thời gian tới.`,
+        visualNote: "Minh họa tác động thực tế và bức tranh xu hướng toàn cảnh",
+        imageId: pickImg(4),
+        voice,
+      },
+      {
+        id: "scene-6",
+        label: "GÓC NHÌN & BÌNH LUẬN",
+        timeRange: ranges[5],
+        dialogue: `Bạn nhìn nhận thế nào về diễn biến đáng chú ý này? Hãy để lại ý kiến ở phần bình luận phía dưới và bấm theo dõi kênh để cập nhật điểm tin chuyên sâu mỗi ngày!`,
+        visualNote: "Tổng kết bản tin và kêu gọi bình luận tương tác",
+        imageId: pickImg(5),
         voice,
       },
     ];
@@ -902,36 +1014,58 @@ export function buildDefaultScenes(
         id: "scene-1",
         label: "LUẬN ĐIỂM CHÍNH",
         timeRange: ranges[0],
-        dialogue: `Tóm tắt trọn vẹn "${product.name}" chỉ trong ${duration} giây với 3 ý đắt giá nhất!`,
-        visualNote: "Ảnh chủ đề sắc nét kèm chỉ mục tóm tắt 3 điểm",
+        dialogue: `Tiết kiệm ngay hàng chục phút đọc và nghiên cứu: đây là bản tóm tắt đầy đủ "${product.name}" gói gọn trong đúng ${safeDuration} giây!`,
+        visualNote: "Ảnh chủ đề sắc nét kèm chỉ mục tóm tắt 6 phần",
         imageId: pickImg(0),
         voice,
       },
       {
         id: "scene-2",
-        label: "Ý CỐT LÕI 1",
+        label: "BỐI CẢNH & VẤN ĐỀ",
         timeRange: ranges[1],
-        dialogue: `Điểm đầu tiên bạn cần nắm rõ: ${b1}. Đây là nền tảng giúp hiểu nhanh toàn bộ vấn đề mà không mất hàng chục phút.`,
-        visualNote: "Chuyển cảnh góc hình minh họa ý cốt lõi số 1",
+        dialogue:
+          (desc
+            ? `${desc.replace(/[.;]+$/, "")}. `
+            : `Chủ đề ${product.name} chứa đựng rất nhiều thông tin giá trị nhưng nếu không hệ thống lại, người xem rất dễ bị rối và bỏ sót những bài học đắt giá nhất. `) +
+          `Chúng ta hãy cùng đi qua 3 ý cốt lõi quan trọng nhất ngay sau đây.${extraDepth}`,
+        visualNote: "Chuyển cảnh bối cảnh mở đầu mạch lạc dễ theo dõi",
         imageId: pickImg(1),
         voice,
       },
       {
         id: "scene-3",
-        label: "Ý CỐT LÕI 2 & 3",
+        label: "Ý CỐT LÕI 1",
         timeRange: ranges[2],
-        dialogue: `Tiếp theo, ý thứ hai là ${b2}. Và bài học giá trị nhất ở ý thứ ba: ${b3}.`,
-        visualNote: "Minh họa rõ ràng ý số 2 và số 3 theo đúng nhịp giọng đọc",
+        dialogue: `Điểm đầu tiên bạn cần nắm thật chắc: ${b1}. Đây là nền tảng quan trọng giúp hiểu rõ bản chất vấn đề ngay từ bước khởi đầu mà không bị lan man vào chi tiết phụ.`,
+        visualNote: "Chuyển cảnh góc hình minh họa ý cốt lõi số 1",
         imageId: pickImg(2),
         voice,
       },
       {
         id: "scene-4",
-        label: "ỨNG DỤNG & LƯU LẠI",
+        label: "Ý CỐT LÕI 2",
         timeRange: ranges[3],
-        dialogue: `Lưu ngay video này để xem lại khi cần, và bình luận link hoặc chủ đề bạn muốn mình tóm tắt tiếp theo nhé!`,
-        visualNote: "Kết thúc gọn gàng kêu gọi lưu và theo dõi kênh",
+        dialogue: `Chuyển sang ý cốt lõi thứ hai: ${b2}. Khi áp dụng đúng nguyên tắc này vào thực tế công việc hay đời sống, bạn sẽ thấy hiệu quả được cải thiện rõ rệt và bền vững hơn nhiều.${extraDepth}`,
+        visualNote: "Minh họa rõ ràng ý số 2 theo đúng nhịp giọng đọc",
         imageId: pickImg(3),
+        voice,
+      },
+      {
+        id: "scene-5",
+        label: "Ý CỐT LÕI 3 ĐẮT GIÁ",
+        timeRange: ranges[4],
+        dialogue: `Và bài học giá trị nhất nằm ở ý thứ ba: ${b3}. Đây chính là mảnh ghép quyết định giúp biến kiến thức thành kết quả cụ thể thay vì chỉ dừng lại ở lý thuyết.`,
+        visualNote: "Khung hình nhấn mạnh bài học số 3 quan trọng nhất",
+        imageId: pickImg(4),
+        voice,
+      },
+      {
+        id: "scene-6",
+        label: "ỨNG DỤNG & LƯU LẠI",
+        timeRange: ranges[5],
+        dialogue: `Hãy bấm lưu ngay video ${safeDuration} giây này để xem lại bất cứ khi nào cần, và bình luận chủ đề hoặc đường link tiếp theo bạn muốn mình tóm tắt nhé!`,
+        visualNote: "Kết thúc gọn gàng kêu gọi lưu và theo dõi kênh",
+        imageId: pickImg(5),
         voice,
       },
     ];
@@ -943,36 +1077,54 @@ export function buildDefaultScenes(
         id: "scene-1",
         label: "NỖI ĐAU KHÁCH HÀNG",
         timeRange: ranges[0],
-        dialogue: `Bạn đang mất thời gian tìm giải pháp chất lượng nhưng giá vẫn phải hợp lý? Xem ngay ${product.name}!`,
+        dialogue: `Bạn đang mất quá nhiều thời gian và chi phí tìm một giải pháp thật sự hiệu quả mà giá vẫn hợp lý? Dành đúng ${safeDuration} giây xem ngay ${product.name}!`,
         visualNote: "Mở đầu đánh thẳng vào vấn đề, ảnh sản phẩm nổi bật giữa khung hình",
         imageId: pickImg(0),
         voice,
       },
       {
         id: "scene-2",
-        label: "GIẢI PHÁP KHÁC BIỆT",
+        label: "HỆ QUẢ & NHU CẦU",
         timeRange: ranges[1],
-        dialogue: `Khác với các lựa chọn đại trà dễ hỏng, ${product.name} nổi bật ngay nhờ ${b1}.`,
-        visualNote: "Cận cảnh điểm khác biệt vượt trội của sản phẩm",
+        dialogue: `Rất nhiều khách hàng từng chia sẻ rằng họ đã mua thử không ít sản phẩm giá rẻ đại trà nhưng chỉ dùng vài hôm là xuống cấp, vừa tốn tiền thay mới lại vừa bực mình vì không giải quyết được nhu cầu thật sự.${extraDepth}`,
+        visualNote: "Khung ảnh cận cảnh nhấn mạnh sự khác biệt về chất lượng",
         imageId: pickImg(1),
         voice,
       },
       {
         id: "scene-3",
-        label: "ƯU ĐÃI & CAM KẾT",
+        label: "GIẢI PHÁP KHÁC BIỆT",
         timeRange: ranges[2],
-        dialogue: `Không chỉ vậy, ${b2}; đồng thời ${b3}. Hơn ${product.soldCount} khách hàng đã tin dùng và đánh giá ${product.rating} sao!`,
-        visualNote: "Trình diễn lợi ích kèm bằng chứng tin cậy từ khách hàng",
+        dialogue: `Đó là lý do ${product.name} trở thành lựa chọn vượt trội ngay từ lần trải nghiệm đầu tiên nhờ ưu điểm nổi bật: ${b1}. Mọi chi tiết đều được hoàn thiện chỉn chu để phục vụ tốt nhất cho người dùng hằng ngày.`,
+        visualNote: "Cận cảnh điểm khác biệt vượt trội của sản phẩm",
         imageId: pickImg(2),
         voice,
       },
       {
         id: "scene-4",
-        label: "CHỐT ĐƠN NGAY",
+        label: "CHI TIẾT CÔNG NĂNG",
         timeRange: ranges[3],
-        dialogue: `Ưu đãi hôm nay chỉ ${product.price || "giá cực tốt"}, số lượng có hạn. Bấm đặt hàng hoặc nhắn tin ngay để giữ suất ưu đãi nhé!`,
-        visualNote: "Hiển thị giá ưu đãi nổi bật thúc đẩy chốt đơn ngay",
+        dialogue: `Chưa dừng lại ở đó, sản phẩm còn ghi điểm mạnh khi ${b2}; đồng thời ${b3}. Chỉ cần đầu tư một lần nhưng mang lại sự tiện lợi và bền bỉ trong thời gian dài.${extraDepth}`,
+        visualNote: "Trình diễn cận cảnh công năng và độ bền thực tế",
         imageId: pickImg(3),
+        voice,
+      },
+      {
+        id: "scene-5",
+        label: "BẰNG CHỨNG & CAM KẾT",
+        timeRange: ranges[4],
+        dialogue: `Minh chứng rõ nhất là hơn ${product.soldCount} khách hàng đã tin dùng và chấm mức đánh giá ${product.rating} sao, đi kèm chính sách kiểm tra hàng rõ ràng giúp bạn hoàn toàn an tâm khi đặt mua.`,
+        visualNote: "Hiển thị lượt bán & điểm đánh giá uy tín từ khách hàng",
+        imageId: pickImg(4),
+        voice,
+      },
+      {
+        id: "scene-6",
+        label: "ƯU ĐÃI & CHỐT ĐƠN",
+        timeRange: ranges[5],
+        dialogue: `Ưu đãi đặc biệt hôm nay chỉ còn ${product.price || "mức giá cực tốt"}, số lượng suất giảm giá có hạn. Nhắn tin ngay hoặc bấm đặt hàng bên dưới để giữ suất giá tốt nhất nhé!`,
+        visualNote: "Hiển thị giá ưu đãi nổi bật thúc đẩy chốt đơn ngay",
+        imageId: pickImg(5),
         voice,
       },
     ];
@@ -984,78 +1136,113 @@ export function buildDefaultScenes(
         id: "scene-1",
         label: "MỞ HỘP & ẤN TƯỢNG",
         timeRange: ranges[0],
-        dialogue: `Review thật lòng ${product.name} sau khi trải nghiệm trực tiếp: liệu có xứng đáng với tầm giá ${product.price || "hiện tại"}?`,
+        dialogue: `Review thật lòng ${product.name} trong ${safeDuration} giây sau khi tự tay trải nghiệm trực tiếp: liệu có thật sự xứng đáng với mức giá ${product.price || "hiện tại"}?`,
         visualNote: "Mở hộp cận cảnh, chuyển động mượt tạo cảm giác chân thật",
         imageId: pickImg(0),
         voice,
       },
       {
         id: "scene-2",
-        label: "TEST THỰC TẾ",
+        label: "THIẾT KẾ & HOÀN THIỆN",
         timeRange: ranges[1],
-        dialogue: `Cảm nhận đầu tiên khi cầm trên tay là độ hoàn thiện rất ổn áp: ${b1}.`,
-        visualNote: "Cận cảnh chất liệu, chi tiết sử dụng thực tế",
+        dialogue: `Ấn tượng đầu tiên ngay khi mở hộp và cầm trên tay là độ hoàn thiện khá chỉn chu, không hề có cảm giác rẻ tiền: ${b1}. Tổng thể nhìn thực tế bên ngoài còn sắc nét hơn cả ảnh chụp.${extraDepth}`,
+        visualNote: "Cận cảnh chất liệu, đường nét hoàn thiện thực tế",
         imageId: pickImg(1),
         voice,
       },
       {
         id: "scene-3",
-        label: "ƯU ĐIỂM & AI NÊN MUA",
+        label: "TEST THỰC TẾ",
         timeRange: ranges[2],
-        dialogue: `Dùng thực tế ghi nhận thêm 2 điểm sáng: ${b2}; đặc biệt ${b3}. Rất hợp cho bạn nào thích sự bền đẹp và thực dụng.`,
-        visualNote: "Soi rõ ưu điểm và đối tượng sử dụng phù hợp nhất",
+        dialogue: `Khi đưa vào test trực tiếp trong sinh hoạt hằng ngày, mình đặc biệt hài lòng với trải nghiệm vận hành mượt mà: ${b2}. Cảm giác sử dụng thoải mái và đáp ứng tốt đúng như kỳ vọng ban đầu.`,
+        visualNote: "Trình diễn trải nghiệm sử dụng trực tiếp trong đời sống",
         imageId: pickImg(2),
         voice,
       },
       {
         id: "scene-4",
-        label: "KẾT LUẬN MUA",
+        label: "ĐIỂM SÁNG VƯỢT TRỘI",
         timeRange: ranges[3],
-        dialogue: `Tổng kết cực xứng đáng trải nghiệm với mức giá ${product.price || "hời"}, hơn ${product.soldCount} lượt mua đạt ${product.rating} sao. Xem ngay thông tin mình ghim bên dưới nhé!`,
-        visualNote: "Hiển thị giá bán và kết luận khách quan đáng tin cậy",
+        dialogue: `Điểm ăn tiền nhất khiến sản phẩm này nổi bật trong tầm giá chính là ${b3}. So với nhiều lựa chọn khác mình từng thử qua, đây thực sự là món đồ vừa bền đẹp vừa thực dụng.${extraDepth}`,
+        visualNote: "Soi cận cảnh điểm sáng đáng tiền nhất của sản phẩm",
         imageId: pickImg(3),
+        voice,
+      },
+      {
+        id: "scene-5",
+        label: "AI NÊN MUA & LƯU Ý",
+        timeRange: ranges[4],
+        dialogue: `Sản phẩm đã ghi nhận hơn ${product.soldCount} lượt mua cùng mức đánh giá ${product.rating} sao rất uy tín. Lưu ý nhỏ là bạn nhớ chọn đúng phân loại hoặc kích thước phù hợp để trải nghiệm hài lòng nhất nhé.`,
+        visualNote: "Hiển thị điểm sao & lượt bán cùng lời khuyên khách quan",
+        imageId: pickImg(4),
+        voice,
+      },
+      {
+        id: "scene-6",
+        label: "CHẤM ĐIỂM & KẾT LUẬN",
+        timeRange: ranges[5],
+        dialogue: `Tổng kết mình đánh giá cực xứng đáng trải nghiệm ở mức giá ${product.price || "hời"}. Mình có ghim sẵn thông tin tham khảo chính hãng ngay bên dưới cho bạn nào đang tìm nhé!`,
+        visualNote: "Hiển thị giá bán và kết luận khách quan đáng tin cậy",
+        imageId: pickImg(5),
         voice,
       },
     ];
   }
 
-  // Default: Affiliate
+  // Default: Affiliate (6 scenes, >= 60s)
   return [
     {
       id: "scene-1",
-      label: "HOOK",
+      label: "HOOK GIỮ CHÂN",
       timeRange: ranges[0],
-      dialogue: `Đừng mua ${product.name.toLowerCase()} nếu bạn chưa xem hết ${duration} giây này!`,
+      dialogue: `Đừng vội mua ${product.name.toLowerCase()} nếu bạn chưa xem hết ${safeDuration} giây đánh giá thật từ trải nghiệm trên tay này nhé!`,
       visualNote: "Mở đầu bằng góc toàn thân sắc nét, phụ đề vàng nổi bật",
       imageId: pickImg(0),
       voice,
     },
     {
       id: "scene-2",
-      label: "VẤN ĐỀ",
+      label: "NỖI LO MUA ONLINE",
       timeRange: ranges[1],
-      dialogue:
-        "Trước giờ mua đồ online giá tốt mình hay sợ nhận về không đúng mô tả, dùng vài bữa là chán nên lần này phải soi cực kỹ.",
+      dialogue: `Trước giờ săn đồ online giá tốt mình rất ngại cảnh nhận về không đúng mô tả, chất liệu kém dùng vài hôm là bỏ nên lần nào trước khi gắn giỏ hàng cho mọi người mình cũng phải kiểm tra thật kỹ.${extraDepth}`,
       visualNote: "Cận cảnh đường may và chất liệu để tăng độ tin cậy",
       imageId: pickImg(1),
       voice,
     },
     {
       id: "scene-3",
-      label: "3 LỢI ÍCH + BẰNG CHỨNG",
+      label: "LỢI ÍCH 1 · TRẢI NGHIỆM THẬT",
       timeRange: ranges[2],
-      dialogue: `Nhưng thử em ${product.name} này bất ngờ thật sự: ${b1}; ${b2}; đặc biệt ${b3}. Đã bán hơn ${product.soldCount} lượt và đạt ${product.rating} sao đánh giá rồi nha!`,
-      visualNote: "Hiển thị lần lượt 3 lợi ích + số liệu đã bán & đánh giá",
+      dialogue: `Nhưng cầm thực tế ${product.name} trên tay thì bất ngờ thật sự: điểm cộng đầu tiên phải kể ngay đến ${b1}. Dùng trực tiếp hằng ngày cảm nhận rõ sự chỉn chu và tiện lợi ngay từ lần đầu.`,
+      visualNote: "Khung ảnh cận cảnh điểm mạnh đầu tiên của sản phẩm",
       imageId: pickImg(2),
       voice,
     },
     {
       id: "scene-4",
-      label: "CTA GIỎ HÀNG",
+      label: "LỢI ÍCH 2 · CHI TIẾT ĐÁNG TIỀN",
       timeRange: ranges[3],
-      dialogue: `Giá đang sale chỉ ${product.price}, số lượng ưu đãi có hạn. Bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt kẻo hết ưu đãi nhé!`,
-      visualNote: "Chốt đơn cùng giỏ hàng vàng nổi bật góc trái",
+      dialogue: `Tiếp theo là điểm mình thích mê ở chi tiết hoàn thiện: ${b2}. Cảm giác chắc chắn, dễ phối hợp và giữ phong độ rất tốt kể cả khi sử dụng thường xuyên mỗi ngày.${extraDepth}`,
+      visualNote: "Chuyển cảnh góc ảnh khoe chất liệu và độ hoàn thiện",
       imageId: pickImg(3),
+      voice,
+    },
+    {
+      id: "scene-5",
+      label: "LỢI ÍCH 3 + SOCIAL PROOF",
+      timeRange: ranges[4],
+      dialogue: `Đặc biệt nhất phải nhắc tới ${b3}. Không lạ gì khi sản phẩm đã bán hơn ${product.soldCount} lượt và đạt ${product.rating} sao đánh giá cực cao từ người mua thực tế!`,
+      visualNote: "Hiển thị lợi ích thứ 3 kèm số liệu đã bán & điểm đánh giá sao",
+      imageId: pickImg(4),
+      voice,
+    },
+    {
+      id: "scene-6",
+      label: "CTA GIỎ HÀNG VÀNG",
+      timeRange: ranges[5],
+      dialogue: `Hiện giá đang sale chỉ còn ${product.price}, số lượng mã ưu đãi có hạn trong hôm nay. Bạn bấm ngay giỏ hàng màu vàng góc trái màn hình để chốt trước khi hết ưu đãi nhé!`,
+      visualNote: "Chốt đơn cùng giỏ hàng vàng nổi bật góc trái",
+      imageId: pickImg(5),
       voice,
     },
   ];
@@ -1071,14 +1258,14 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
     createdAt: "15/12/2026 · 09:42",
     status: "Đã Đăng",
     style: "affiliate",
-    duration: 30,
+    duration: 60,
     aspectRatio: "9:16",
     tone: "Chân Thật - Gần Gũi",
     bgmMood: "upbeat",
     captionStyle: "highlight",
     avatarName: "Linh Anh",
     voice: "Giọng Nữ Miền Bắc",
-    scenes: buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, "Giọng Nữ Miền Bắc", 30, "affiliate"),
+    scenes: buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, "Giọng Nữ Miền Bắc", 60, "affiliate"),
     caption:
       "Quần Ống Rộng Nữ Cạp Cao giá chỉ 30.000đ đang làm mưa làm gió Shopee!\n- Cạp cao hack chân dài, che bụng dưới\n- Vải tuyết mưa mềm rủ không nhăn\n- Hơn 75,4k lượt bán, 4.8 sao\nBấm ngay giỏ hàng góc trái trước khi hết size nhé!",
     hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
@@ -1092,7 +1279,7 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
     createdAt: "14/12/2026 · 20:15",
     status: "Đã Tải Xuống",
     style: "review",
-    duration: 30,
+    duration: 60,
     aspectRatio: "9:16",
     tone: "Hài Hước",
     bgmMood: "chill",
@@ -1116,11 +1303,11 @@ export const INITIAL_SAVED_VIDEOS: SavedVideo[] = [
         ],
       },
       "Giọng Nữ Miền Nam",
-      30,
+      60,
       "review"
     ),
     caption:
-      "Review thật thỏi son kem lì 89k bán hơn 92,1k cây!\n- Chất nhung mịn không khô môi\n- Màu MLBB cực tôn da\n- Đánh giá 4.9 sao\nChốt nhanh ở giỏ hàng góc trái nha!",
+      "Review thật 60s thỏi son kem lì 89k bán hơn 92,1k cây!\n- Chất nhung mịn không khô môi\n- Màu MLBB cực tôn da\n- Đánh giá 4.9 sao\nChốt nhanh ở giỏ hàng góc trái nha!",
     hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
     productSnapshot: DEFAULT_SCANNED_PRODUCT,
   },

@@ -167,7 +167,7 @@ export function ProductInput({
           recommendedTone: spec.defaultTone,
           recommendedVoice: "Giọng Nữ Miền Bắc",
           recommendedAvatarName: "Linh Anh",
-          scenes: buildDefaultScenes(demoProduct, "Giọng Nữ Miền Bắc", 30, chosenFormat),
+          scenes: buildDefaultScenes(demoProduct, "Giọng Nữ Miền Bắc", 60, chosenFormat),
           caption: `${demoProduct.name} đang ưu đãi chỉ ${demoProduct.price} (${demoProduct.soldCount} lượt bán · ${demoProduct.rating} sao)!\n- ${demoProduct.benefits[0]}\n- ${demoProduct.benefits[1]}\n- ${demoProduct.benefits[2]}\nBấm ngay giỏ hàng màu vàng góc trái kẻo hết ưu đãi nhé!`,
           hashtags: ["#vidsale", "#affiliate", "#review", "#shopee", "#xuhuong", "#kiemtienonline"],
         });
@@ -208,6 +208,7 @@ export function ProductInput({
       const apiRes = await postApiJson<ScanApiPayload>("/api/scan-product", {
         url: trimmedLink,
         preferredFormat: targetFormatHint,
+        duration: 60,
       });
 
       let data: ScanApiPayload;
@@ -264,7 +265,7 @@ export function ProductInput({
         imageUrl: webUrls[idx] || undefined,
         artVariant: idx === 4 && variant === "fashion" ? "colors" : variant,
         accentHex: GALLERY_ACCENTS[idx % GALLERY_ACCENTS.length],
-        selected: idx < 5 || Boolean(webUrls[idx]),
+        selected: idx < 6,
       }));
 
       const scannedProduct: ProductInfo = {
@@ -304,7 +305,7 @@ export function ProductInput({
               imageId: imagePool[idx % imagePool.length]?.id || scannedImages[0].id,
               voice: recVoice,
             }))
-          : buildDefaultScenes(scannedProduct, recVoice, 30, recStyle);
+          : buildDefaultScenes(scannedProduct, recVoice, 60, recStyle);
 
       onSmartScanComplete({
         product: scannedProduct,
@@ -391,17 +392,17 @@ export function ProductInput({
           sourcePlatform: detectSourcePlatform(linkInput),
           recommendedFormat: targetFmt,
           name: "",
-          price: isEd ? (targetFmt === "news" ? "Bản tin 30s" : "Tóm tắt 3 ý") : "",
+          price: isEd ? (targetFmt === "news" ? "Bản tin 60s" : "Tóm tắt 60s") : "",
           originalPrice: "",
           soldCount: isEd ? "Đang thịnh hành" : "1,2k",
           rating: "4.9",
           reviewCount: isEd ? "Mới cập nhật" : "320",
           description: "",
           benefits: ["", "", ""],
-          images: DEFAULT_SCANNED_PRODUCT.images.map((img, i) => ({
+          images: DEFAULT_SCANNED_PRODUCT.images.map((img) => ({
             ...img,
             artVariant: isEd ? (targetFmt === "news" ? "news" : "summary") : img.artVariant,
-            selected: i < 4,
+            selected: true,
           })),
         };
     onSelectFormatHint?.(targetFmt);

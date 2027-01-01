@@ -329,9 +329,10 @@ export async function exportAffiliateVideo({
 
   // Prepare images, pre-blurred backdrops, and REAL voiceover AudioBuffers for all scenes
   const avatarImgPromise = loadImageElement(avatar.imageUrl);
+  const minTotalRequiredSec = Math.max(60, styleConfig.duration || 60);
   const fallbackSceneSec = Math.max(
-    4,
-    Math.round(styleConfig.duration / Math.max(scenes.length, 1))
+    8,
+    Math.round(minTotalRequiredSec / Math.max(scenes.length, 1))
   );
 
   const preparedScenes = await Promise.all(
@@ -381,6 +382,15 @@ export async function exportAffiliateVideo({
       };
     })
   );
+
+  // Enforce strict minimum 60s (1 minute+) exported video duration even for legacy/shortened scripts
+  const rawTotalSec = preparedScenes.reduce((acc, s) => acc + s.durationSec, 0);
+  if (rawTotalSec > 0 && rawTotalSec < minTotalRequiredSec) {
+    const scaleFactor = minTotalRequiredSec / rawTotalSec;
+    for (const item of preparedScenes) {
+      item.durationSec = Math.max(item.speechDurationSec + 0.35, item.durationSec * scaleFactor);
+    }
+  }
 
   const avatarImg = await avatarImgPromise;
   const totalDurationSec = preparedScenes.reduce((acc, s) => acc + s.durationSec, 0);
@@ -622,7 +632,7 @@ export async function exportAffiliateVideo({
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(badgeText, cardX + 37, cardY + 42);
-    } else if (!isEditorial && index === 2 && hasMeaningfulRating) {
+    } else if (!isEditorial && index === Math.max(2, preparedScenes.length - 2) && hasMeaningfulRating) {
       const badgeText = `★ ${product.rating} · Đã bán ${product.soldCount}`;
       ctx.font = '700 22px "Be Vietnam Pro", system-ui, sans-serif';
       const bw = ctx.measureText(badgeText).width + 36;
@@ -633,7 +643,7 @@ export async function exportAffiliateVideo({
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(badgeText, cardX + 38, cardY + 44);
-    } else if (!isEditorial && index >= 3 && hasMeaningfulPrice) {
+    } else if (!isEditorial && index === preparedScenes.length - 1 && hasMeaningfulPrice) {
       const priceText = product.price;
       ctx.font = '800 26px "JetBrains Mono", monospace';
       const bw = ctx.measureText(priceText).width + 40;

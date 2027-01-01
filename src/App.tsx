@@ -26,6 +26,7 @@ import {
   buildDefaultScenes,
   getVideoFormatSpec,
   isEditorialFormat,
+  normalizeVideoDuration,
 } from "./data/mockData";
 import { buildClientGeneratedScript, postApiJson } from "./utils/clientApi";
 import { Header } from "./components/Header";
@@ -88,7 +89,7 @@ export default function App() {
   const [product, setProduct] = useState<ProductInfo | null>(null);
   const [styleConfig, setStyleConfig] = useState<VideoStyleConfig>({
     style: "affiliate",
-    duration: 30,
+    duration: 60,
     aspectRatio: "9:16",
     tone: "Chân Thật - Gần Gũi",
     bgmMood: "upbeat",
@@ -102,7 +103,7 @@ export default function App() {
   });
 
   const [scenes, setScenes] = useState<ScriptScene[]>(() =>
-    buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, INITIAL_AVATARS[0].voice, 30, "affiliate")
+    buildDefaultScenes(DEFAULT_SCANNED_PRODUCT, INITIAL_AVATARS[0].voice, 60, "affiliate")
   );
   const [activeSceneIndex, setActiveSceneIndex] = useState(0);
   const [caption, setCaption] = useState(() =>
@@ -243,7 +244,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Smart All-in-One AI Scan completion: auto-fills content, format, caption style, BGM, avatar, voice & 4-scene script
+  // Smart All-in-One AI Scan completion: auto-fills content, format, caption style, BGM, avatar, voice & 6-scene (>=60s) script
   const handleSmartScanComplete = (prepared: SmartScanPreparedData) => {
     const matchedAvatar =
       avatars.find(
@@ -258,6 +259,7 @@ export default function App() {
     setStyleConfig((prev) => ({
       ...prev,
       style: prepared.recommendedStyle,
+      duration: normalizeVideoDuration(prev.duration),
       tone: prepared.recommendedTone,
       bgmMood: fmtSpec.defaultBgm,
       captionStyle: fmtSpec.defaultCaptionStyle,
@@ -702,7 +704,7 @@ export default function App() {
     setProduct(video.productSnapshot || DEFAULT_SCANNED_PRODUCT);
     setStyleConfig({
       style: video.style,
-      duration: video.duration,
+      duration: normalizeVideoDuration(video.duration),
       aspectRatio: video.aspectRatio,
       tone: video.tone,
       bgmMood: video.bgmMood ?? "upbeat",

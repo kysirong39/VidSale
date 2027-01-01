@@ -164,19 +164,24 @@ export function VideoPreview({
   const safeIndex = Math.min(activeSceneIndex, Math.max(scenes.length - 1, 0));
   const currentScene = scenes[safeIndex] || scenes[0];
 
-  const sceneDurations = useMemo(
-    () =>
-      scenes.map((s) =>
-        parseSceneDurationSeconds(
-          s.timeRange,
-          Math.max(4, Math.round(styleConfig.duration / Math.max(scenes.length, 1)))
-        )
-      ),
-    [scenes, styleConfig.duration]
-  );
+  const sceneDurations = useMemo(() => {
+    const minTotalSec = Math.max(60, styleConfig.duration || 60);
+    const raw = scenes.map((s) =>
+      parseSceneDurationSeconds(
+        s.timeRange,
+        Math.max(8, Math.round(minTotalSec / Math.max(scenes.length, 1)))
+      )
+    );
+    const sum = raw.reduce((acc, d) => acc + d, 0);
+    if (sum > 0 && sum < minTotalSec) {
+      const scale = minTotalSec / sum;
+      return raw.map((d) => Math.max(5, Math.round(d * scale)));
+    }
+    return raw;
+  }, [scenes, styleConfig.duration]);
 
   const totalDuration = useMemo(
-    () => Math.max(sceneDurations.reduce((acc, d) => acc + d, 0), 1),
+    () => Math.max(sceneDurations.reduce((acc, d) => acc + d, 0), 60),
     [sceneDurations]
   );
 
@@ -647,8 +652,10 @@ export function VideoPreview({
   const progressPct = Math.min((elapsedSec / totalDuration) * 100, 100);
 
   const formatSec = (s: number) => {
-    const sec = Math.floor(s);
-    return `0:${sec < 10 ? "0" : ""}${sec}`;
+    const total = Math.max(0, Math.floor(s));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
   };
 
   const subtitleMaxChars = isLandscape ? 42 : isSquare ? 34 : isTikTokSim ? 23 : 29;
@@ -905,7 +912,7 @@ export function VideoPreview({
                 </div>
               )}
 
-              {!isEditorial && safeIndex === 2 && hasMeaningfulRating && (
+              {!isEditorial && safeIndex === Math.max(2, scenes.length - 2) && hasMeaningfulRating && (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-lg bg-black/75 px-2.5 py-1 text-[11px] text-white backdrop-blur-md border border-white/10">
                   <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
                   <span className="font-bold text-[#FACC15] tabular-nums">{product.rating}</span>
@@ -914,7 +921,7 @@ export function VideoPreview({
                 </div>
               )}
 
-              {!isEditorial && safeIndex >= 3 && hasMeaningfulPrice && (
+              {!isEditorial && safeIndex === scenes.length - 1 && hasMeaningfulPrice && (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-baseline gap-1.5 rounded-lg bg-[#FACC15] px-2.5 py-1 text-[#0F0F0F] shadow-md">
                   <span className="font-mono text-xs font-extrabold tabular-nums">
                     {product.price}

@@ -29,9 +29,9 @@ interface StyleSelectorProps {
 }
 
 const DURATIONS: Array<{ value: VideoDuration; label: string; hint: string }> = [
-  { value: 30, label: "30 giây", hint: "Nhịp nhanh · giữ chân cao" },
-  { value: 45, label: "45 giây", hint: "Cân bằng nội dung & cảm xúc" },
-  { value: 60, label: "60 giây", hint: "Phân tích sâu · điểm tin đầy đủ" },
+  { value: 60, label: "60 giây (1 phút)", hint: "Chuẩn tối thiểu · đủ ý & cuốn hút" },
+  { value: 75, label: "75 giây (1p15)", hint: "Phân tích sâu · tăng thời gian xem" },
+  { value: 90, label: "90 giây (1p30)", hint: "Toàn diện · điểm tin & review sâu" },
 ];
 
 const RATIOS: Array<{ value: VideoAspectRatio; label: string; subtitle: string }> = [
