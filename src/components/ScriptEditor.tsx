@@ -198,12 +198,21 @@ export function ScriptEditor({
             <span>{tr("Chia Sẻ", "Share")}</span>
           </button>
 
+          <button
+            type="button"
+            onClick={onStartNewVideo}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3.5 py-2.5 text-xs font-bold text-[#FDE047] hover:bg-[#FACC15]/20 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-3.5 w-3.5 stroke-[2.5] text-[#FACC15]" />
+            <span>{tr("Tạo Video Mới", "New Video")}</span>
+          </button>
+
           {!isPro && (
             <button
               type="button"
               onClick={onGoToPricing}
               title={tr("Xóa logo VidSale khi tải video", "Remove VidSale watermark on export")}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#FACC15]/40 bg-[#FACC15]/10 px-3 py-2.5 text-xs font-bold text-[#FDE047] hover:bg-[#FACC15]/20 transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#7C3AED]/45 bg-[#7C3AED]/12 px-3 py-2.5 text-xs font-bold text-[#DDD6FE] hover:bg-[#7C3AED]/22 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Crown className="h-3.5 w-3.5 text-[#FACC15]" />
               <span>{tr("Xóa Logo", "No Watermark")}</span>

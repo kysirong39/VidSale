@@ -40,6 +40,7 @@ export interface ProductInfo {
   commission?: string;
   sourcePlatform?: SourcePlatform;
   sourceAuthor?: string;
+  sourceExcerpt?: string;
   recommendedFormat?: VideoStyleType;
   callToAction?: string;
   sources?: Array<{ url: string; title?: string }>;

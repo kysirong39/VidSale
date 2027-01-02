@@ -616,126 +616,126 @@ export function buildClientGeneratedScript(params: ClientScriptParams): ClientSc
     const safeB3 = restoreVietnameseDiacritics(b3);
 
     const newsHooks = [
-      `Tin nóng vừa được cập nhật ngay lúc này: ${safeName}. Diễn biến mới nhất này đang thu hút sự quan tâm đặc biệt từ giới chuyên môn lẫn cộng đồng trong nước. Hãy cùng điểm lại toàn cảnh chi tiết trong bản tin chuyên sâu ${duration} giây ngay sau đây!`,
-      `Điểm tin chuyên sâu ${duration} giây hôm nay: điều gì đang thực sự diễn ra đằng sau câu chuyện ${safeName}? Rất nhiều thay đổi quan trọng vừa chính thức có hiệu lực và tác động trực tiếp tới người dân cũng như thị trường tài chính.`,
-      `Thông tin mới nhất về ${safeName} đang tạo nên làn sóng theo dõi mạnh mẽ trên khắp các diễn đàn kinh tế và mạng xã hội. Trong một phút tới, hãy cùng bóc tách đầy đủ bối cảnh, những điểm thay đổi cốt lõi và tác động thực tế đáng lưu ý nhất!`,
+      `Đừng vội lướt qua câu chuyện ${safeName} — vì chi tiết thay đổi lần này có thể tác động thẳng tới quyết định và quyền lợi của chính bạn trong thời gian tới!`,
+      `Điều gì đang thực sự xảy ra đằng sau ${safeName}, và vì sao nhiều người chỉ đọc tiêu đề lại đang hiểu sai trọng tâm? Cùng bóc tách gọn gàng trong hơn một phút nhé!`,
+      `Phía sau câu chuyện ${safeName} có một chi tiết cực kỳ quan trọng mà không phải ai cũng kịp nhận ra — cùng xem kỹ bức tranh thật ngay bây giờ!`,
     ];
     const factsLine =
       (safeDesc
-        ? `${safeDesc.slice(0, 220).replace(/[.,;]+$/, "")}. `
-        : `Theo các nguồn tin chính thức mới nhất, ${safeName} đang đánh dấu một bước chuyển quan trọng với nhiều quy định và dữ kiện cần nắm thật rõ. `) +
-      `Sự kiện nhanh chóng trở thành chủ đề nóng thu hút sự chú ý lớn từ các nhà phân tích, doanh nghiệp cũng như cộng đồng người quan tâm trên cả nước.${extraDepth}`;
-    const point1Line = `Đi sâu vào dữ kiện cốt lõi đầu tiên bạn nhất định phải nắm rõ: ${safeB1}. Theo ghi nhận từ thực tế thị trường, đây chính là yếu tố then chốt lý giải vì sao diễn biến lần này lại tạo ra sức ảnh hưởng nhanh chóng và sâu rộng đến như vậy trong giai đoạn đầu năm.`;
-    const point2Line = `Chưa dừng lại ở đó, một chi tiết cực kỳ đáng chú ý khác không thể bỏ qua chính là ${safeB2}. Hàng loạt động thái liên tiếp từ các tổ chức và đơn vị liên quan cho thấy xu hướng minh bạch hóa và chuẩn hóa đang diễn ra mạnh mẽ hơn bao giờ hết.${extraDepth}`;
-    const impactLine = `Xét về tác động thực tế trong thời gian sắp tới, ${safeB3}. Giới chuyên gia nhận định đây vừa là tín hiệu tích cực mở ra hành lang phát triển bền vững, vừa đòi hỏi mỗi cá nhân và nhà đầu tư cần chủ động cập nhật kịp thời để tránh rủi ro không đáng có.`;
-    const outroLine = `Đó là toàn bộ những thông tin trọng tâm nhất bạn cần biết trong bản tin hôm nay. Bạn đánh giá thế nào về bước chuyển quan trọng này? Hãy để lại góc nhìn của bạn ở phần bình luận phía dưới và đừng quên bấm theo dõi kênh để cập nhật tin tức chuyên sâu mỗi ngày!`;
+        ? `${safeDesc.slice(0, 230).replace(/[.,;]+$/, "")}. `
+        : `Nhìn thẳng vào diễn biến mới nhất từ ${params.sourceAuthor || "nguồn tin gốc"}, ${safeName} không đơn thuần là một thông tin thoáng qua mà đang kéo theo thay đổi rõ rệt trên thực tế. `) +
+      `Để hiểu đúng bản chất mà không cần đọc cả bài phân tích dài, hãy nhìn vào phần cốt lõi ngay phía dưới.${extraDepth}`;
+    const point1Line = `Trọng tâm lớn nhất của câu chuyện này nằm ở chỗ: ${safeB1}. Chính chi tiết này giải thích vì sao cục diện lại chuyển dịch nhanh đến vậy chứ không hề ngẫu nhiên.`;
+    const point2Line = `Nghe thì tưởng chỉ dừng lại ở đó, nhưng góc khuất ít người để ý lại là: ${safeB2}. Khi đặt cạnh diễn biến thực tế từ các bên liên quan, có thể thấy rõ áp lực thay đổi đang ngày càng sát sườn hơn bao giờ hết.${extraDepth}`;
+    const impactLine = `Vậy người chịu tác động trực tiếp như chúng ta cần chú ý gì lúc này? Mấu chốt là ${safeB3}. Chủ động nắm sớm những quy tắc và biến động này sẽ giúp bạn giữ thế chủ động thay vì bị động chạy theo thị trường.`;
+    const outroLine = `Nếu đặt mình vào tình huống này, bạn chọn phương án thận trọng chờ thêm tín hiệu hay hành động sớm ngay từ bây giờ? Để lại quan điểm thật của bạn dưới phần bình luận nhé!`;
 
     return {
       scenes: [
         {
-          label: "TIÊU ĐIỂM NÓNG",
+          label: "HOOK ĐÁNH THẲNG QUYỀN LỢI",
           timeRange: ranges[0],
           dialogue: newsHooks[seed % newsHooks.length],
-          visualNote: "Ảnh tiêu điểm sắc nét cùng thanh bản tin thời sự",
+          visualNote: "Ảnh tiêu điểm sắc nét cùng tiêu đề nổi bật",
         },
         {
-          label: "DIỄN BIẾN 5W1H",
+          label: "SỰ THẬT & DỮ KIỆN CỐT LÕI",
           timeRange: ranges[1],
           dialogue: factsLine,
           visualNote: "Khung ảnh bối cảnh sự việc, chuyển động mượt mà",
         },
         {
-          label: "PHÂN TÍCH ĐIỂM CHÍNH 1",
+          label: "GIẢI MÃ NGUYÊN NHÂN THẬT",
           timeRange: ranges[2],
           dialogue: point1Line,
-          visualNote: "Minh họa dữ kiện trọng tâm số 1 kèm phụ đề bản tin",
+          visualNote: "Minh họa nguyên nhân cốt lõi kèm phụ đề rõ nét",
         },
         {
-          label: "PHÂN TÍCH ĐIỂM CHÍNH 2",
+          label: "GÓC KHUẤT ÍT AI ĐỂ Ý",
           timeRange: ranges[3],
           dialogue: point2Line,
-          visualNote: "Chuyển cảnh ảnh minh họa diễn biến thứ 2 trên thị trường",
+          visualNote: "Chuyển cảnh ảnh minh họa chi tiết tạo bước ngoặt",
         },
         {
-          label: "TÁC ĐỘNG & XU HƯỚNG",
+          label: "TÁC ĐỘNG TỚI NGƯỜI XEM",
           timeRange: ranges[4],
           dialogue: impactLine,
-          visualNote: "Bức tranh tác động thực tế và xu hướng sắp tới",
+          visualNote: "Bức tranh tác động trực tiếp tới người xem",
         },
         {
-          label: "GÓC NHÌN & BÌNH LUẬN",
+          label: "CHỐT GÓC NHÌN & BÌNH LUẬN",
           timeRange: ranges[5],
           dialogue: outroLine,
-          visualNote: "Màn hình kết bản tin kêu gọi bình luận thảo luận",
+          visualNote: "Màn hình kết kêu gọi bình luận quan điểm",
         },
       ],
-      caption: `Điểm tin chuyên sâu ${duration}s: ${name}\n- ${b1}\n- ${b2}\n- ${b3}\nBạn nghĩ sao về diễn biến này? Bình luận ngay bên dưới nhé!`,
-      hashtags: ["#vidsale", "#tintuc", "#diemtin", "#xuhuong", "#capnhat", "#tinnhanh"],
+      caption: `Phân tích sâu ${duration}s: ${safeName}\n- ${safeB1}\n- ${safeB2}\n- ${safeB3}\nBạn chọn góc nhìn nào? Bình luận bên dưới nhé!`,
+      hashtags: ["#vidsale", "#tintuc", "#phantich", "#xuhuong", "#capnhat", "#gocthin"],
     };
   }
 
   /* --------------------------- 2. SUMMARY FORMAT ---------------------------- */
   if (format === "summary") {
     const sumHooks = [
-      `Tiết kiệm ngay 20 phút đọc và xem: đây là bản tóm tắt đầy đủ về ${name} gói gọn trong đúng ${duration} giây!`,
-      `Mình đã chắt lọc trọn bộ nội dung ${name} thành 3 bài học đắt giá nhất giúp bạn nắm trọn trong ${duration} giây!`,
-      `Không cần mất hàng giờ tìm hiểu dàn trải — nắm ngay toàn bộ tinh túy của ${name} trong 1 phút cực dễ nhớ nhé!`,
+      `Nhiều người mất cả tuần loay hoay với ${name}, trong khi chìa khóa thật sự lại nằm gói gọn trong đúng một phút phân tích sau đây!`,
+      `Đọc hết nội dung gốc về ${name}, có một sự thật ngược đời khiến mình phải xem lại hoàn toàn cách làm cũ — cùng bóc tách ngay nhé!`,
+      `Nếu bạn chỉ có một phút để rút ra phần tinh túy nhất từ ${name} mà không muốn nghe lý thuyết dài dòng, đây là những gì thật sự dùng được ngay!`,
     ];
     const contextLine =
       (desc
-        ? `${desc.slice(0, 180).replace(/[.,;]+$/, "")}. `
-        : `Chủ đề ${name} có rất nhiều góc nhìn đáng giá, nhưng phần lớn người xem lại dễ bỏ sót những nguyên tắc cốt lõi nhất. `) +
+        ? `${desc.slice(0, 200).replace(/[.,;]+$/, "")}. `
+        : `Đa số chúng ta thường tiếp cận ${name} theo thói quen cũ nên tốn rất nhiều công sức mà kết quả lại không tương xứng. `) +
       `${
         params.sourceAuthor
-          ? `Nội dung dưới đây được hệ thống hóa ngắn gọn từ chia sẻ của ${params.sourceAuthor}.`
-          : "Hãy cùng điểm qua từng ý quan trọng theo trình tự dễ áp dụng nhất ngay sau đây."
+          ? `Góc nhìn chắt lọc dưới đây được đúc kết trực tiếp từ chia sẻ của ${params.sourceAuthor}.`
+          : "Điểm khác biệt nằm ở cách nhìn thẳng vào nguyên nhân gốc thay vì xử lý phần ngọn."
       }${extraDepth}`;
-    const point1Line = `Ý cốt lõi đầu tiên bạn cần ghi nhớ thật kỹ: ${b1}. Đây chính là nền tảng giúp bạn hiểu đúng bản chất vấn đề ngay từ bước đầu mà không bị lan man.`;
-    const point2Line = `Chuyển sang bài học quan trọng thứ hai: ${b2}. Khi biết cách triển khai đều đặn từng bước nhỏ như vậy, kết quả thực tế sẽ rõ rệt hơn rất nhiều.${extraDepth}`;
-    const point3Line = `Và điểm đắt giá nhất nằm ở ý thứ ba: ${b3}. Đây là mảnh ghép quyết định giúp bạn biến kiến thức thành lợi thế thực tế bền vững.`;
-    const sumOutro = `Bấm lưu ngay video ${duration} giây này để xem lại khi cần, và bình luận chủ đề hoặc đường link tiếp theo bạn muốn mình tóm tắt nhé!`;
+    const point1Line = `Cơ chế quan trọng nhất bạn cần nắm rõ chính là ${b1}. Khi hiểu đúng nguyên lý này, bạn sẽ thấy ngay vì sao nhiều cách làm trước đây dễ hụt hơi giữa chừng.`;
+    const point2Line = `Nhưng cú bẻ lái tạo ra khoảng cách thật sự lại nằm ở chi tiết ít người kiên trì theo đuổi: ${b2}. Chỉ cần đổi cách tiếp cận ở đúng mắt xích này, hiệu quả thực tế đã khác hẳn.${extraDepth}`;
+    const point3Line = `Để áp dụng ngay hôm nay thay vì xem xong rồi quên, hãy bắt đầu từ bước cụ thể nhất: ${b3}. Làm đều bước nhỏ này trong một tuần, bạn sẽ tự thấy sự thay đổi rõ ràng.`;
+    const sumOutro = `Lưu lại video này để mở ra đối chiếu khi cần — và thử chia sẻ xem bạn đang vướng ở bước nào nhất dưới phần bình luận nhé!`;
 
     return {
       scenes: [
         {
-          label: "LUẬN ĐIỂM CHÍNH",
+          label: "HOOK PHÁ VỠ ĐỊNH KIẾN",
           timeRange: ranges[0],
           dialogue: sumHooks[seed % sumHooks.length],
-          visualNote: "Mở đầu mạnh với ảnh chủ đề và chỉ mục 6 phần tóm tắt",
+          visualNote: "Mở đầu mạnh với ảnh chủ đề sắc nét",
         },
         {
-          label: "BỐI CẢNH & VẤN ĐỀ",
+          label: "VÌ SAO ĐA SỐ LÀM SAI",
           timeRange: ranges[1],
           dialogue: contextLine,
           visualNote: "Ảnh bối cảnh trực quan giúp người xem vào mạch ngay",
         },
         {
-          label: "Ý CỐT LÕI 1",
+          label: "INSIGHT CỐT LÕI",
           timeRange: ranges[2],
           dialogue: point1Line,
-          visualNote: "Ảnh minh họa rõ ràng cho ý cốt lõi số 1",
+          visualNote: "Ảnh minh họa rõ ràng cho nguyên lý cốt lõi",
         },
         {
-          label: "Ý CỐT LÕI 2",
+          label: "CÚ BẺ LÁI & KHÁC BIỆT",
           timeRange: ranges[3],
           dialogue: point2Line,
-          visualNote: "Chuyển cảnh mượt minh họa ý cốt lõi số 2",
+          visualNote: "Chuyển cảnh mượt minh họa chi tiết tạo khác biệt",
         },
         {
-          label: "Ý CỐT LÕI 3 ĐẮT GIÁ",
+          label: "ÁP DỤNG NGAY HÔM NAY",
           timeRange: ranges[4],
           dialogue: point3Line,
-          visualNote: "Khung hình nhấn mạnh bài học số 3 quan trọng nhất",
+          visualNote: "Khung hình nhấn mạnh bước hành động áp dụng thực tế",
         },
         {
-          label: "ỨNG DỤNG & LƯU LẠI",
+          label: "CÂU CHỐT & THẢO LUẬN",
           timeRange: ranges[5],
           dialogue: sumOutro,
-          visualNote: "Tổng kết gọn gàng kèm lời nhắc lưu & theo dõi",
+          visualNote: "Tổng kết gọn gàng kèm câu hỏi kéo bình luận",
         },
       ],
-      caption: `Tóm tắt chuyên sâu ${duration}s: ${name}\n1. ${b1}\n2. ${b2}\n3. ${b3}\nLưu ngay video để xem lại khi cần nhé!`,
-      hashtags: ["#vidsale", "#tomtat", "#kienthuc", "#hocnhanh", "#baihoc", "#xuhuong"],
+      caption: `Chắt lọc insight ${duration}s: ${name}\n- ${b1}\n- ${b2}\n- ${b3}\nLưu video để áp dụng và chia sẻ góc nhìn của bạn nhé!`,
+      hashtags: ["#vidsale", "#tomtat", "#kienthuc", "#baihoc", "#tuduysacben", "#xuhuong"],
     };
   }
 

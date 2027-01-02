@@ -11,6 +11,7 @@ import {
   Newspaper,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Share2,
@@ -1340,6 +1341,23 @@ export function VideoPreview({
             <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
             <span>{exportError}</span>
           </div>
+        )}
+
+        {!compact && onStartNewVideo && (
+          <button
+            type="button"
+            onClick={() => {
+              stopAudio();
+              stopBgm();
+              setIsPlaying(false);
+              onStartNewVideo();
+            }}
+            disabled={isExportingVideo}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#343448] bg-[#181822] px-4 py-2.5 text-xs sm:text-sm font-bold text-white hover:border-[#7C3AED] hover:bg-[#221D36] active:scale-[0.99] transition-all disabled:opacity-60 cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4 text-[#FACC15] stroke-[2.5] shrink-0" />
+            <span>{tr("Tạo Video Mới Khác", "Create Another New Video")}</span>
+          </button>
         )}
       </div>
 

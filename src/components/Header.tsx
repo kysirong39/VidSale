@@ -104,14 +104,16 @@ export function Header({
             <span className="font-mono">{lang.toUpperCase()}</span>
           </button>
 
-          {/* Primary Action: New Video */}
+          {/* Primary Action: New Video (visible on both mobile & desktop) */}
           <button
             type="button"
             onClick={onStartFreeVideo}
-            className="hidden sm:inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#FACC15] px-3.5 text-xs font-extrabold text-[#0F0F0F] transition-transform duration-150 hover:bg-[#FDE047] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            title={tr("Tạo Video Mới", "Create New Video")}
+            aria-label={tr("Tạo Video Mới", "Create New Video")}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#FACC15] px-2.5 sm:px-3.5 text-xs font-extrabold text-[#0F0F0F] transition-transform duration-150 hover:bg-[#FDE047] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>{tr("Tạo Mới", "New Video")}</span>
+            <span className="hidden sm:inline">{tr("Tạo Mới", "New Video")}</span>
           </button>
 
           {/* Account Avatar or Compact Sign-In */}

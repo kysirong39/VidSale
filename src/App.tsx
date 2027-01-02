@@ -513,6 +513,7 @@ export default function App() {
         rating: prod.rating,
         reviewCount: prod.reviewCount,
         description: prod.description,
+        sourceExcerpt: prod.sourceExcerpt,
         sourcePlatform: prod.sourcePlatform,
         sourceAuthor: prod.sourceAuthor,
         benefits: prod.benefits,
@@ -911,6 +912,7 @@ export default function App() {
                   setWizardStep(4);
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
+                onStartNewVideo={handleStartFreeVideo}
                 onApplyTemplate={handleApplyTemplate}
               />
             )}

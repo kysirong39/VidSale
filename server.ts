@@ -5,7 +5,10 @@ import { fileURLToPath } from "url";
 import dotenv from "dotenv";
 import { GoogleGenAI } from "@google/genai";
 import { cleanInternetProductImage, getCachedCleanedImage } from "./server/imageCleaner.ts";
-import { normalizeVietnameseTtsText } from "./src/utils/ttsPronunciation.ts";
+import {
+  normalizeTextForGeminiTts,
+  normalizeVietnameseTtsText,
+} from "./src/utils/ttsPronunciation.ts";
 import {
   ensureAccentedVietnameseText,
   restoreVietnameseDiacritics,
@@ -46,6 +49,7 @@ interface GenerateScriptBody {
   rating?: string;
   reviewCount?: string;
   description?: string;
+  sourceExcerpt?: string;
   sourcePlatform?: ServerSourcePlatform;
   sourceAuthor?: string;
   benefits: string[];
@@ -215,23 +219,32 @@ function getFormatInstructionBlock(
   const [t1, t2, t3, t4, t5, t6] = ranges;
   const safeDur = normalizeServerDuration(duration);
   const normalized = !style || style === "unbox" ? "review" : style;
+  const minSceneWords = Math.round((safeDur * 4.75) / 6);
+  const maxSceneWords = Math.round((safeDur * 5.35) / 6);
+
+  const universalCraftRules = [
+    `NGUYÊN TẮC VÀNG GIỮ CHÂN NGƯỜI XEM & KÉO TƯƠNG TÁC (BẮT BUỘC TUÂN THỦ):`,
+    `1. KHAI THÁC INSIGHT SÂU TỪ NGUỒN GỐC: Mọi cảnh PHẢI dựa vào dữ kiện thật, con số cụ thể, mốc thời gian, quy định, so sánh hoặc ví dụ rút trực tiếp từ bài viết/link gốc. Không bịa đặt, không nói chung chung cho đủ chữ.`,
+    `2. CẤM LAN MAN & CẤM LIỆT KÊ MÁY MÓC: Tuyệt đối KHÔNG dùng câu mở sáo rỗng ("Xin chào các bạn", "Tin nóng vừa cập nhật", "Hôm nay mình sẽ chia sẻ"), KHÔNG dùng câu đệm vô nghĩa ("thu hút sự quan tâm lớn", "rất đáng chú ý", "mang lại nhiều giá trị", "được nhiều người đánh giá cao", "không thể bỏ qua"), và KHÔNG liệt kê kiểu đọc slide ("Điểm thứ nhất là... Điểm thứ hai là... Điểm thứ ba là...").`,
+    `3. KỂ CHUYỆN CÓ MẠCH DẪN & CÚ BẺ LÁI: Mỗi cảnh chuyển tiếp tự nhiên sang cảnh sau bằng câu nối đời thường (ví dụ: "Nghe thì tưởng đơn giản, nhưng nhìn kỹ con số mới thấy bất ngờ...", "Điểm ít người để ý lại nằm ở chỗ...", "Vậy túi tiền của bạn bị tác động ra sao?"). Mỗi cảnh mang 1 thông tin/góc nhìn MỚI — tuyệt đối không lặp ý cảnh trước.`,
+    `4. VĂN NÓI TIẾNG VIỆT TỰ NHIÊN CHO GIỌNG ĐỌC AI: Câu ngắn xen câu trung bình, dễ ngắt nghỉ, giàu nhịp điệu như người thật trò chuyện trước ống kính. Chỉ giữ tên riêng/thương hiệu hoặc thuật ngữ thật sự cần thiết; ưu tiên diễn đạt bằng từ tiếng Việt tự nhiên thay vì chèn từ tiếng Anh rườm rà.`,
+  ].join("\n");
 
   if (normalized === "news") {
     return {
       formatKey: "news",
       systemRole:
-        "Bạn là biên tập viên bản tin chuyên sâu (chuẩn truyền hình số & TikTok/YouTube Shorts Việt Nam). Luôn trả về đúng JSON schema, thông tin khách quan, giàu dữ kiện, dễ đọc thành tiếng đủ thời lượng từ 60 giây trở lên.",
+        "Bạn là biên tập viên phân tích tin tức & kể chuyện số (video ngắn giữ chân cao trên TikTok/Reels/YouTube Shorts Việt Nam). Bạn biến bài báo dài thành bản tin 60s+ sắc bén, giàu con số và góc nhìn đánh thẳng vào quyền lợi người xem, KHÔNG lan man, KHÔNG liệt kê khô khan. Luôn trả về đúng JSON schema.",
       frameworkGuide: [
-        `Định dạng: VIDEO TIN TỨC / ĐIỂM TIN CHUYÊN SÂU (${safeDur} giây · tối thiểu 1 phút).`,
-        `Cấu trúc bắt buộc ĐÚNG 6 cảnh chuẩn báo chí 5W1H + phân tích sâu (mỗi cảnh BẮT BUỘC viết đầy đặn 3 câu, khoảng ${Math.round(
-          (safeDur * 4.85) / 6
-        )}–${Math.round((safeDur * 5.4) / 6)} từ tiếng Việt có dấu đầy đủ):`,
-        `- Cảnh 1 (${t1}) TIÊU ĐIỂM NÓNG: Mở đầu hấp dẫn bằng sự kiện hoặc con số đáng chú ý nhất khiến người xem dừng lại.`,
-        `- Cảnh 2 (${t2}) DIỄN BIẾN 5W1H: Trình bày rõ Ai / Cái gì / Ở đâu / Khi nào và bối cảnh cụ thể của sự kiện.`,
-        `- Cảnh 3 (${t3}) PHÂN TÍCH ĐIỂM CHÍNH 1: Đào sâu dữ kiện cốt lõi thứ nhất, nêu nguyên nhân và con số đáng chú ý.`,
-        `- Cảnh 4 (${t4}) PHÂN TÍCH ĐIỂM CHÍNH 2: Phân tích dữ kiện thứ hai, phản ứng của các doanh nghiệp/tổ chức hoặc thị trường.`,
-        `- Cảnh 5 (${t5}) TÁC ĐỘNG & XU HƯỚNG: Phân tích hệ quả, tác động trực tiếp đến người xem/người tiêu dùng trong thời gian tới.`,
-        `- Cảnh 6 (${t6}) GÓC NHÌN & BÌNH LUẬN: Tổng kết sắc gọn và đặt câu hỏi mở mời người xem bình luận & theo dõi kênh (TUYỆT ĐỐI KHÔNG nhắc giỏ hàng mua sắm).`,
+        `Định dạng: VIDEO TIN TỨC PHÂN TÍCH INSIGHT CHUYÊN SÂU (${safeDur} giây · tối thiểu 1 phút).`,
+        universalCraftRules,
+        `Cấu trúc kể chuyện ĐÚNG 6 cảnh giữ chân từ giây đầu đến giây cuối (mỗi cảnh ~${minSceneWords}–${maxSceneWords} từ tiếng Việt có dấu đầy đủ, 2–3 câu sắc gọn, không lặp ý):`,
+        `- Cảnh 1 (${t1}) HOOK ĐÁNH THẲNG QUYỀN LỢI: Mở ngay lập tức bằng con số gây giật mình, quy định mới có hiệu lực ngay, hoặc nghịch lý lớn nhất rút từ bài gốc khiến người xem phải dừng lại xem tiếp.`,
+        `- Cảnh 2 (${t2}) SỰ THẬT & DỮ KIỆN CỐT LÕI: Tóm nhanh bối cảnh thật (Ai làm gì, mốc thời gian, con số cụ thể trong bài gốc) để người xem nắm trọn cục diện trong 10 giây mà không cần đọc bài báo dài.`,
+        `- Cảnh 3 (${t3}) GIẢI MÃ NGUYÊN NHÂN THẬT: Bóc tách TẠI SAO chuyện này xảy ra — động cơ thực sự của các doanh nghiệp, ngân hàng, cơ quan quản lý hoặc cơ chế vận hành đằng sau tin tức này.`,
+        `- Cảnh 4 (${t4}) GÓC KHUẤT / CHI TIẾT ÍT AI ĐỂ Ý: Chỉ ra 1 bước ngoặt, ngoại lệ, rủi ro tiềm ẩn hoặc phép so sánh đối lập nằm sâu trong bài viết gốc (điểm neo giữ chân người xem qua mốc 30 giây!).`,
+        `- Cảnh 5 (${t5}) TÁC ĐỘNG THẲNG TỚI NGƯỜI XEM: Dịch tin vĩ mô thành hệ quả trực tiếp cho người nghe: ảnh hưởng gì tới ví tiền, tài khoản, giao dịch, công việc hoặc lựa chọn sắp tới của chính họ?`,
+        `- Cảnh 6 (${t6}) CHỐT GÓC NHÌN & CÂU HỎI KÉO BÌNH LUẬN: Đưa 1 nhận định dứt khoát và đặt 1 câu hỏi gợi tranh luận cụ thể (buộc người xem chọn quan điểm hoặc chia sẻ tình huống của họ) — TUYỆT ĐỐI KHÔNG nhắc giỏ hàng mua sắm.`,
       ].join("\n"),
     };
   }
@@ -240,16 +253,17 @@ function getFormatInstructionBlock(
     return {
       formatKey: "summary",
       systemRole:
-        "Bạn là chuyên gia tóm tắt kiến thức, video YouTube, sách và bài phân tích dài thành video 1 phút+ mạch lạc, sâu sắc, dễ nhớ và giữ chân người xem cao. Trả về đúng JSON schema.",
+        "Bạn là biên kịch tóm tắt kiến thức, podcast, sách và bài phân tích dài thành video 60s+ giàu insight, sắc sảo và cực kỳ dễ nhớ cho khán giả Việt Nam. Tuyệt đối tránh liệt kê giáo điều hay nói chung chung. Luôn trả về đúng JSON schema.",
       frameworkGuide: [
-        `Định dạng: VIDEO TÓM TẮT NỘI DUNG / KIẾN THỨC (${safeDur} giây · tối thiểu 1 phút).`,
-        `Cấu trúc bắt buộc ĐÚNG 6 cảnh cô đọng có chiều sâu (mỗi cảnh ~30–50 từ tiếng Việt có dấu đầy đủ):`,
-        `- Cảnh 1 (${t1}) LUẬN ĐIỂM CHÍNH: Hứa hẹn tiết kiệm thời gian và nêu chủ đề cốt lõi hấp dẫn.`,
-        `- Cảnh 2 (${t2}) BỐI CẢNH & VẤN ĐỀ: Giải thích ngắn gọn vì sao chủ đề này quan trọng và người xem thường mắc sai lầm nào.`,
-        `- Cảnh 3 (${t3}) Ý CỐT LÕI 1: Trình bày bài học/luận điểm nền tảng số 1 kèm giải thích dễ hiểu.`,
-        `- Cảnh 4 (${t4}) Ý CỐT LÕI 2: Phân tích luận điểm số 2 cùng ví dụ hoặc cách làm cụ thể.`,
-        `- Cảnh 5 (${t5}) Ý CỐT LÕI 3 ĐẮT GIÁ: Chắt lọc bài học giá trị nhất tạo bước ngoặt khi áp dụng.`,
-        `- Cảnh 6 (${t6}) ỨNG DỤNG & LƯU LẠI: Tổng kết hành động ngay và kêu gọi lưu video / theo dõi kênh (TUYỆT ĐỐI KHÔNG nhắc giỏ hàng mua sắm).`,
+        `Định dạng: VIDEO CHẮT LỌC INSIGHT & TÓM TẮT SÂU (${safeDur} giây · tối thiểu 1 phút).`,
+        universalCraftRules,
+        `Cấu trúc kể chuyện ĐÚNG 6 cảnh giàu chiều sâu (mỗi cảnh ~${minSceneWords}–${maxSceneWords} từ tiếng Việt có dấu đầy đủ):`,
+        `- Cảnh 1 (${t1}) HOOK PHÁ VỠ ĐỊNH KIẾN: Mở ngay bằng 1 sự thật ngược đời, câu hỏi gai góc hoặc con số đắt giá nhất từ nội dung gốc khiến người xem nhận ra họ sắp tiết kiệm được rất nhiều thời gian/tiền bạc.`,
+        `- Cảnh 2 (${t2}) VÌ SAO ĐA SỐ LÀM SAI: Chỉ thẳng cái bẫy hoặc hiểu lầm phổ biến nhất liên quan tới chủ đề này dựa trên bối cảnh từ nguồn gốc.`,
+        `- Cảnh 3 (${t3}) INSIGHT CỐT LÕI SỐ 1: Giải thích nguyên lý/phát hiện quan trọng nhất của bài viết kèm ví dụ hoặc dữ kiện cụ thể để người xem gật gù "à thì ra là vậy".`,
+        `- Cảnh 4 (${t4}) CÚ BẺ LÁI & SO SÁNH THỰC TẾ: Đào sang một góc nhìn ít ai nói tới, mặt trái cần tránh hoặc phép so sánh Trước–Sau rõ ràng rút từ tài liệu gốc.`,
+        `- Cảnh 5 (${t5}) ÁP DỤNG NGAY TRONG 5 PHÚT: Biến kiến thức thành 1 bước hành động hoặc nguyên tắc quyết định cụ thể mà người xem áp dụng được ngay hôm nay.`,
+        `- Cảnh 6 (${t6}) CÂU CHỐT ĐÁNG LƯU & THẢO LUẬN: Đúc kết 1 câu sắc gọn đáng lưu lại và hỏi trải nghiệm thật của người xem để kích thích lưu video & bình luận (TUYỆT ĐỐI KHÔNG nhắc giỏ hàng).`,
       ].join("\n"),
     };
   }
@@ -258,16 +272,17 @@ function getFormatInstructionBlock(
     return {
       formatKey: "sales",
       systemRole:
-        "Bạn là chuyên gia Copywriting & Video Marketing chuyển đổi cao (AIDA / PAS) cho Facebook Reels, TikTok Ads và Website tại Việt Nam. Trả về đúng JSON schema, thuyết phục, chi tiết và trung thực.",
+        "Bạn là chuyên gia Copywriting & Video Marketing chuyển đổi cao (PAS / AIDA thực chiến) tại Việt Nam. Viết sắc bén, chạm đúng nỗi đau thật, chứng minh bằng thông số & tình huống đời thực, không quảng cáo sáo rỗng. Luôn trả về đúng JSON schema.",
       frameworkGuide: [
         `Định dạng: VIDEO BÁN HÀNG / MARKETING CHUYỂN ĐỔI (${safeDur} giây · tối thiểu 1 phút).`,
-        `Cấu trúc bắt buộc ĐÚNG 6 cảnh chuẩn PAS/AIDA (mỗi cảnh ~30–50 từ tiếng Việt có dấu đầy đủ):`,
-        `- Cảnh 1 (${t1}) NỖI ĐAU KHÁCH HÀNG: Gọi tên thẳng vấn đề hoặc bất tiện phổ biến khiến khách hàng gật gù.`,
-        `- Cảnh 2 (${t2}) HỆ QUẢ & NHU CẦU: Làm rõ vì sao chọn giải pháp đại trà dễ tốn tiền, mất thời gian và kém hiệu quả.`,
-        `- Cảnh 3 (${t3}) GIẢI PHÁP KHÁC BIỆT: Giới thiệu sản phẩm/dịch vụ và ưu điểm nổi bật số 1 giải quyết tận gốc vấn đề.`,
-        `- Cảnh 4 (${t4}) CHI TIẾT CÔNG NĂNG: Phân tích sâu thêm 2 lợi ích thiết thực nhất khi sử dụng hằng ngày.`,
-        `- Cảnh 5 (${t5}) BẰNG CHỨNG & CAM KẾT: Nêu lượt mua, điểm đánh giá sao thực tế và cam kết chất lượng/đổi trả minh bạch.`,
-        `- Cảnh 6 (${t6}) ƯU ĐÃI & CHỐT ĐƠN: Nhấn mạnh mức giá ưu đãi hôm nay và kêu gọi nhắn tin hoặc bấm đặt hàng ngay.`,
+        universalCraftRules,
+        `Cấu trúc thuyết phục ĐÚNG 6 cảnh (mỗi cảnh ~${minSceneWords}–${maxSceneWords} từ tiếng Việt có dấu đầy đủ):`,
+        `- Cảnh 1 (${t1}) CHẠM ĐÚNG NỖI ĐAU CỤ THỂ: Mở ngay bằng 1 tình huống bực mình quen thuộc hằng ngày khiến đúng tệp khách hàng dừng lướt ngay lập tức.`,
+        `- Cảnh 2 (${t2}) CÁI GIÁ PHẢI TRẢ NẾU CHỌN SAI: Chỉ rõ vì sao cách giải quyết cũ hoặc hàng đại trà khiến người dùng vừa tốn tiền vừa mất công.`,
+        `- Cảnh 3 (${t3}) CƠ CHẾ GIẢI QUYẾT KHÁC BIỆT: Giới thiệu sản phẩm/dịch vụ kèm ĐÚNG cơ chế, chất liệu hoặc tính năng cụ thể từ nguồn giải quyết tận gốc vấn đề đó.`,
+        `- Cảnh 4 (${t4}) TRẢI NGHIỆM THỰC & SO SÁNH GIÁ TRỊ: Mô tả cảnh dùng thực tế khác biệt rõ rệt thế nào so với lựa chọn cùng tầm giá — dùng chi tiết cụ thể, không liệt kê khô khan.`,
+        `- Cảnh 5 (${t5}) BẰNG CHỨNG & XÓA NGHI NGỜ: Trả lời thẳng nỗi băn khoăn lớn nhất của khách mua kèm số lượt bán, điểm đánh giá sao và cam kết bảo hành/đổi trả rõ ràng.`,
+        `- Cảnh 6 (${t6}) CHỐT ƯU ĐÃI & HÀNH ĐỘNG NGAY: Nhấn mức giá ưu đãi thực tế hôm nay và hướng dẫn ngắn gọn cách đặt hàng/nhắn tin ngay.`,
       ].join("\n"),
     };
   }
@@ -276,16 +291,17 @@ function getFormatInstructionBlock(
     return {
       formatKey: "review",
       systemRole:
-        "Bạn là KOC / Reviewer công tâm giàu kinh nghiệm tại Việt Nam, nổi tiếng với phong cách review mở hộp chân thật, phân tích chi tiết ưu điểm và đối tượng phù hợp. Trả về đúng JSON schema.",
+        "Bạn là KOC / Reviewer công tâm giàu kinh nghiệm tại Việt Nam, được khán giả tin tưởng vì review thẳng thắn, soi đúng chi tiết đắt giá, dám nói cả điểm trừ nhỏ và chỉ rõ ai nên mua / ai không nên mua. Luôn trả về đúng JSON schema.",
       frameworkGuide: [
-        `Định dạng: VIDEO REVIEW & MỞ HỘP SẢN PHẨM THỰC TẾ (${safeDur} giây · tối thiểu 1 phút).`,
-        `Cấu trúc bắt buộc ĐÚNG 6 cảnh review chuyên sâu có tâm (mỗi cảnh ~30–50 từ tiếng Việt có dấu đầy đủ):`,
-        `- Cảnh 1 (${t1}) MỞ HỘP & ẤN TƯỢNG: Câu mở đầu gây tò mò sau khi tự tay trải nghiệm trực tiếp.`,
-        `- Cảnh 2 (${t2}) THIẾT KẾ & HOÀN THIỆN: Cảm nhận cận cảnh đóng gói, chất liệu và độ hoàn thiện thực tế.`,
-        `- Cảnh 3 (${t3}) TEST THỰC TẾ: Trình bày trải nghiệm sử dụng trực tiếp trong sinh hoạt hằng ngày.`,
-        `- Cảnh 4 (${t4}) ĐIỂM SÁNG VƯỢT TRỘI: Phân tích ưu điểm đáng tiền nhất so với các sản phẩm cùng tầm giá.`,
-        `- Cảnh 5 (${t5}) AI NÊN MUA & LƯU Ý: Nêu rõ đối tượng phù hợp kèm 1 lưu ý nhỏ chân thật giúp tăng độ tin cậy.`,
-        `- Cảnh 6 (${t6}) CHẤM ĐIỂM & KẾT LUẬN: Chấm điểm tổng thể, nhắc mức giá/đánh giá và gợi ý xem chi tiết bên dưới.`,
+        `Định dạng: VIDEO REVIEW & TRẢI NGHIỆM CÔNG TÂM (${safeDur} giây · tối thiểu 1 phút).`,
+        universalCraftRules,
+        `Cấu trúc review giữ chân ĐÚNG 6 cảnh (mỗi cảnh ~${minSceneWords}–${maxSceneWords} từ tiếng Việt có dấu đầy đủ):`,
+        `- Cảnh 1 (${t1}) HOOK KIỂM CHỨNG THẬT: Mở thẳng bằng câu hỏi hoặc kết luận bất ngờ sau khi tự tay trải nghiệm ("Có thật sự đáng tiền hay chỉ là lời đồn?").`,
+        `- Cảnh 2 (${t2}) SOI CẬN CẢNH THỰC TẾ: Mô tả cảm giác cầm nắm, hoàn thiện, chất liệu hoặc thông số thật sự khác biệt ngay khi mở hộp.`,
+        `- Cảnh 3 (${t3}) TEST TRONG TÌNH HUỐNG ĐỜI THỰC: Đưa sản phẩm vào bài kiểm tra thực tế sát nhu cầu người xem nhất để chứng minh hiệu quả thật.`,
+        `- Cảnh 4 (${t4}) ĐIỂM ĂN TIỀN SO VỚI TẦM GIÁ: Phân tích 1–2 chi tiết khiến món này vượt trội hơn đối thủ cùng phân khúc (dẫn chứng cụ thể từ mô tả gốc).`,
+        `- Cảnh 5 (${t5}) ĐIỂM TRỪ NHỎ & AI NÊN MUA: Nêu 1 lưu ý chân thật (ai hợp, ai KHÔNG nên mua) — chính sự thẳng thắn này giúp tăng niềm tin và kéo bình luận cực mạnh.`,
+        `- Cảnh 6 (${t6}) CHẤM ĐIỂM & GỢI Ý CHỐT: Chấm điểm công tâm, nhắc lại mức giá/đánh giá thực tế và đặt câu hỏi để người xem bình luận trải nghiệm hoặc bấm xem chi tiết.`,
       ].join("\n"),
     };
   }
@@ -293,16 +309,17 @@ function getFormatInstructionBlock(
   return {
     formatKey: "affiliate",
     systemRole:
-      "Bạn là chuyên gia sáng tạo nội dung TikTok Shop & Shopee Video Affiliate hàng đầu Việt Nam. Luôn trả về đúng JSON schema, lời thoại tiếng Việt tự nhiên, chân thật, đủ thời lượng tối thiểu 60 giây, không phóng đại công dụng.",
+      "Bạn là nhà sáng tạo nội dung TikTok Shop & Shopee Video Affiliate triệu view tại Việt Nam. Phong cách nói chuyện tự nhiên như bạn bè mách thật, bám sát chi tiết sản phẩm, tạo tò mò cao và chốt đơn mượt mà, KHÔNG tâng bốc sáo rỗng. Luôn trả về đúng JSON schema.",
     frameworkGuide: [
-      `Định dạng: VIDEO AFFILIATE GẮN GIỎ HÀNG (${safeDur} giây · tối thiểu 1 phút).`,
-      `Cấu trúc bắt buộc ĐÚNG 6 cảnh tối ưu giữ chân & chốt đơn Affiliate (mỗi cảnh ~30–50 từ tiếng Việt có dấu đầy đủ):`,
-      `- Cảnh 1 (${t1}) HOOK GIỮ CHÂN: Mở đầu gây tò mò mạnh khiến người lướt dừng lại xem hết 1 phút.`,
-      `- Cảnh 2 (${t2}) NỖI LO MUA ONLINE: Đồng cảm tâm lý sợ hàng online không đúng mô tả nên phải kiểm tra kỹ.`,
-      `- Cảnh 3 (${t3}) LỢI ÍCH 1 · TRẢI NGHIỆM THẬT: Nêu điểm cộng nổi bật đầu tiên khi cầm và dùng thực tế.`,
-      `- Cảnh 4 (${t4}) LỢI ÍCH 2 · CHI TIẾT ĐÁNG TIỀN: Phân tích chất liệu, độ bền và tính tiện dụng hằng ngày.`,
-      `- Cảnh 5 (${t5}) LỢI ÍCH 3 + SOCIAL PROOF: Nhấn lợi ích thứ ba kết hợp khéo số lượt bán & điểm sao đánh giá cao.`,
-      `- Cảnh 6 (${t6}) CTA GIỎ HÀNG VÀNG: Nhấn mức giá sale ưu đãi có hạn và kêu gọi bấm ngay giỏ hàng màu vàng góc trái màn hình.`,
+      `Định dạng: VIDEO AFFILIATE GẮN GIỎ HÀNG CHUYỂN ĐỔI CAO (${safeDur} giây · tối thiểu 1 phút).`,
+      universalCraftRules,
+      `Cấu trúc giữ chân & chốt đơn ĐÚNG 6 cảnh (mỗi cảnh ~${minSceneWords}–${maxSceneWords} từ tiếng Việt có dấu đầy đủ):`,
+      `- Cảnh 1 (${t1}) HOOK DỪNG LƯỚT 3 GIÂY: Mở bằng câu mách nước, nghịch lý giá trị hoặc cảnh báo hữu ích ("Đừng mua vội trước khi xem kỹ chi tiết này...") chạm đúng tâm lý người đang tìm mua.`,
+      `- Cảnh 2 (${t2}) ĐỒNG CẢM NỖI SỢ MUA HỐ: Nói đúng nỗi lo hàng trên mạng khác ảnh thật, chất liệu kém nên mình đặt về kiểm tra kỹ trước khi giới thiệu.`,
+      `- Cảnh 3 (${t3}) CHI TIẾT GÂY BẤT NGỜ NHẤT: Tập trung sâu vào 1 ưu điểm đắt giá nhất khi cầm và dùng thực tế (mô tả cụ thể, trực quan, không nói chung chung).`,
+      `- Cảnh 4 (${t4}) DÙNG THỰC TẾ MỖI NGÀY: Nối tiếp tự nhiên sang trải nghiệm bền bỉ, tiện lợi trong tình huống cụ thể (đi làm, ở nhà, mang đi xa...) cùng điểm khác biệt rõ ràng.`,
+      `- Cảnh 5 (${t5}) CHỨNG THỰC & LƯU Ý CHỌN ĐÚNG: Kết hợp khéo số lượt bán, điểm sao uy tín kèm mẹo chọn phiên bản/size/cách dùng phù hợp để người xem tin tuyệt đối.`,
+      `- Cảnh 6 (${t6}) CHỐT DEAL GIỎ HÀNG VÀNG: Nhắc mức giá ưu đãi thực tế đang có và kêu gọi tự nhiên bấm giỏ hàng màu vàng góc trái trước khi hết mã giảm giá.`,
     ].join("\n"),
   };
 }
@@ -480,6 +497,8 @@ interface ExtractedPageMeta {
   description?: string;
   author?: string;
   excerpt?: string;
+  keyFacts?: string[];
+  priceHint?: string;
   images: string[];
 }
 
@@ -631,12 +650,52 @@ async function extractPageContentAndImages(
       getMetaContent(/<meta[^>]+(?:property|name)=["']og:site_name["'][^>]+content=["']([^"']+)["']/i) ||
       getMetaContent(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']og:site_name["']/i);
 
-    // Extract clean readable paragraphs for News / Summary / Web articles
-    const pMatches = [...html.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)]
-      .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, " ")))
-      .filter((t) => t.length >= 45 && !/cookie|đăng nhập|copyright|bản quyền/i.test(t))
-      .slice(0, 8);
-    const excerpt = pMatches.join(" ").slice(0, 1200) || undefined;
+    // Helper to extract rich, clean article/product text in reading order (subheadings + paragraphs + bullets)
+    const boilerplatePattern =
+      /cookie|đăng nhập|đăng ký nhận tin|copyright|bản quyền|tòa soạn|hotline|liên hệ quảng cáo|xem thêm:|tin liên quan|đọc thêm:|theo dõi chúng tôi|chia sẻ bài viết|bình luận của bạn|từ khóa:/i;
+
+    const extractStructuredReadableText = (sourceHtml: string): string => {
+      const stripped = sourceHtml
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+        .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, " ")
+        .replace(/<(?:nav|header|footer|aside|form|iframe)\b[^>]*>[\s\S]*?<\/(?:nav|header|footer|aside|form|iframe)>/gi, " ");
+
+      const blocks: string[] = [];
+      const seenBlocks = new Set<string>();
+      const tagRegex = /<(h2|h3|p|li|blockquote)\b[^>]*>([\s\S]*?)<\/\1>/gi;
+      let match: RegExpExecArray | null;
+      while ((match = tagRegex.exec(stripped)) !== null) {
+        const tag = match[1].toLowerCase();
+        const cleaned = decodeHtmlEntities(match[2].replace(/<[^>]+>/g, " "));
+        const minLen = tag === "h2" || tag === "h3" ? 14 : tag === "li" ? 24 : 32;
+        if (cleaned.length < minLen || cleaned.length > 900) continue;
+        if (boilerplatePattern.test(cleaned)) continue;
+        const normKey = cleaned.toLowerCase().slice(0, 72);
+        if (seenBlocks.has(normKey)) continue;
+        seenBlocks.add(normKey);
+        if (tag === "h2" || tag === "h3") {
+          blocks.push(`[Mục] ${cleaned}`);
+        } else if (tag === "li") {
+          blocks.push(`• ${cleaned}`);
+        } else {
+          blocks.push(cleaned);
+        }
+        if (blocks.length >= 34) break;
+      }
+      return blocks.join("\n").slice(0, 4800).trim();
+    };
+
+    const articleContainerMatch =
+      html.match(
+        /<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*(?:detail-content|contentdetail|fck_detail|singular-content|article-body|maincontent|entry-content|post-content|article-content|news-content)[^"']*["'][^>]*>([\s\S]{300,180000})/i
+      ) || html.match(/<article\b[^>]*>([\s\S]{300,180000})<\/article>/i);
+
+    const containerExcerpt = articleContainerMatch?.[1]
+      ? extractStructuredReadableText(articleContainerMatch[1])
+      : "";
+    const fullPageExcerpt =
+      containerExcerpt.length >= 450 ? containerExcerpt : extractStructuredReadableText(html);
 
     const getImageDedupKey = (urlStr: string): string => {
       try {
@@ -708,18 +767,29 @@ async function extractPageContentAndImages(
     ];
     for (const m of metaMatches) pushCandidate(m[1], true);
 
-    // 2. JSON-LD article body & structured images
+    // 2. JSON-LD article body, product price/offer metadata & structured images
     const ldBlocks = [
       ...html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi),
     ];
     let ldArticleText = "";
+    let priceHint: string | undefined;
     for (const block of ldBlocks) {
       try {
         const parsed = JSON.parse(block[1].trim());
-        const nodes = Array.isArray(parsed) ? parsed : [parsed];
+        const nodes = Array.isArray(parsed)
+          ? parsed
+          : Array.isArray(parsed?.["@graph"])
+            ? parsed["@graph"]
+            : [parsed];
         for (const node of nodes) {
-          if (typeof node?.articleBody === "string" && !ldArticleText) {
-            ldArticleText = node.articleBody.slice(0, 1200);
+          if (typeof node?.articleBody === "string" && node.articleBody.length > ldArticleText.length) {
+            ldArticleText = decodeHtmlEntities(node.articleBody).slice(0, 4800);
+          }
+          const offers = Array.isArray(node?.offers) ? node.offers[0] : node?.offers;
+          if (!priceHint && offers && (offers.price || offers.lowPrice)) {
+            const rawPrice = String(offers.price || offers.lowPrice).trim();
+            const currency = String(offers.priceCurrency || "").trim();
+            if (rawPrice) priceHint = currency ? `${rawPrice} ${currency}` : rawPrice;
           }
           const imgField = node?.image || node?.images;
           if (typeof imgField === "string") pushCandidate(imgField, true);
@@ -734,6 +804,36 @@ async function extractPageContentAndImages(
         }
       } catch {
         // ignore malformed JSON-LD
+      }
+    }
+
+    // Prefer whichever extracted body is richer (structured HTML article body vs JSON-LD articleBody)
+    const combinedExcerpt =
+      fullPageExcerpt.length >= ldArticleText.length
+        ? fullPageExcerpt
+        : ldArticleText || fullPageExcerpt || undefined;
+
+    // Extract high-signal sentences containing concrete numbers, percentages, currencies, dates, or quotes
+    const keyFacts: string[] = [];
+    if (combinedExcerpt) {
+      const candidateSentences = combinedExcerpt
+        .split(/(?<=[.!?])\s+|\n+/)
+        .map((s) => s.replace(/^\[Mục\]\s*|^•\s*/, "").trim())
+        .filter((s) => s.length >= 35 && s.length <= 280);
+      const seenFacts = new Set<string>();
+      for (const s of candidateSentences) {
+        const hasSignal =
+          /\d+(?:[.,]\d+)?\s*(?:%|tỷ|triệu|nghìn|tỉ|đồng|vnđ|usd|năm|tháng|ngày|giờ|lần|điểm|ngân hàng|nhà đầu tư|tài khoản)/i.test(
+            s
+          ) ||
+          /[“"][^“"]{15,}[”"]/.test(s) ||
+          /(?:từ ngày|có hiệu lực|quy định mới|bắt buộc|chính thức|đạt mốc|tăng|giảm|so với)/i.test(s);
+        if (!hasSignal) continue;
+        const k = s.toLowerCase().slice(0, 60);
+        if (seenFacts.has(k)) continue;
+        seenFacts.add(k);
+        keyFacts.push(s);
+        if (keyFacts.length >= 8) break;
       }
     }
 
@@ -753,10 +853,6 @@ async function extractPageContentAndImages(
       }
     };
 
-    const articleContainerMatch =
-      html.match(/<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*(?:detail-content|contentdetail|fck_detail|singular-content|article-body|maincontent|entry-content)[^"']*["'][^>]*>([\s\S]{300,120000})/i) ||
-      html.match(/<article\b[^>]*>([\s\S]{300,120000})<\/article>/i);
-
     if (articleContainerMatch?.[1]) {
       extractImgsFromHtmlChunk(articleContainerMatch[1]);
     }
@@ -775,7 +871,9 @@ async function extractPageContentAndImages(
       title: ogTitle,
       description: ogDesc,
       author: siteName,
-      excerpt: ldArticleText || excerpt,
+      excerpt: combinedExcerpt,
+      keyFacts: keyFacts.length > 0 ? keyFacts : undefined,
+      priceHint,
       images: checks
         .filter((c) => c.ok)
         .map((c) => c.url)
@@ -1254,35 +1352,46 @@ async function createServer() {
           : Promise.resolve<string[]>([]);
 
       const prompt = [
-        `Hãy phân tích chính xác nội dung từ nguồn đa nền tảng (${sourcePlatform.toUpperCase()}) và tạo trọn bộ dữ liệu sản xuất video chuyên sâu thời lượng tối thiểu ${scanDuration} giây (1 phút trở lên):`,
+        `Hãy phân tích chuyên sâu và khai thác INSIGHT ĐẮT GIÁ NHẤT từ nguồn đa nền tảng (${sourcePlatform.toUpperCase()}) để tạo trọn bộ dữ liệu sản xuất video thời lượng tối thiểu ${scanDuration} giây (hơn 1 phút) có khả năng giữ chân người xem và kéo tương tác thực sự:`,
         `Đầu vào gốc: ${resolvedUrl}`,
         bestExtractedTitle ? `Tiêu đề / Chủ đề trích xuất: "${bestExtractedTitle}"` : "",
         oembedMeta.author || pageMeta.author
           ? `Tác giả / Nguồn / Kênh: ${oembedMeta.author || pageMeta.author}`
           : "",
-        pageMeta.description ? `Mô tả nguồn: ${pageMeta.description}` : "",
-        pageMeta.excerpt ? `Trích đoạn nội dung thực tế từ trang: ${pageMeta.excerpt}` : "",
+        pageMeta.priceHint ? `Mức giá phát hiện từ trang gốc: ${pageMeta.priceHint}` : "",
+        pageMeta.description ? `Tóm tắt mở đầu nguồn gốc: ${pageMeta.description}` : "",
+        pageMeta.keyFacts && pageMeta.keyFacts.length > 0
+          ? `CÁC DỮ KIỆN & CON SỐ ĐẮT GIÁ TRÍCH TỪ BÀI GỐC (ưu tiên khai thác trực tiếp vào lời thoại):\n${pageMeta.keyFacts
+              .map((f, i) => `${i + 1}. ${f}`)
+              .join("\n")}`
+          : "",
+        pageMeta.excerpt
+          ? `NỘI DUNG CHI TIẾT TỪ LINK GỐC (hãy đào sâu góc nhìn, nguyên nhân, chi tiết ẩn và tác động tới người xem từ đây — KHÔNG tóm tắt hời hợt):\n"""\n${pageMeta.excerpt}\n"""`
+          : "",
         frameworkGuide,
-        `QUY TẮC BẮT BUỘC VỀ NGÔN NGỮ: 100% tiêu đề (name), mô tả (description), 3 ý chính (benefits), lời thoại (dialogue) và caption PHẢI VIẾT BẰNG TIẾNG VIỆT CÓ DẤU ĐẦY ĐỦ, chuẩn chính tả. TUYỆT ĐỐI không được để tiếng Việt không dấu ngay cả khi đường dẫn URL không có dấu.`,
+        `QUY TẮC BẮT BUỘC VỀ NGÔN NGỮ & CHẤT LƯỢNG LỜI THOẠI:`,
+        `- 100% tiêu đề (name), mô tả (description), 3 ý chính (benefits), lời thoại (dialogue) và caption PHẢI viết bằng TIẾNG VIỆT CÓ DẤU ĐẦY ĐỦ, chuẩn chính tả. TUYỆT ĐỐI không để tiếng Việt không dấu.`,
+        `- Ưu tiên từ ngữ tiếng Việt tự nhiên, sắc gọn, giàu sức gợi; hạn chế tối đa chèn từ tiếng Anh không cần thiết (chỉ giữ tên riêng/thương hiệu hoặc thuật ngữ người xem thực sự quen dùng).`,
+        `- Mỗi cảnh phải mang ít nhất 1 dữ kiện, con số, cơ chế hoặc góc nhìn mới từ link gốc — TUYỆT ĐỐI không lan man, không lặp ý và không liệt kê kiểu "Thứ nhất... Thứ hai... Thứ ba...".`,
         `Yêu cầu dữ liệu JSON trả về (TUYỆT ĐỐI bám sát đúng chủ đề/sản phẩm được gửi):`,
         isEditorial
-          ? `1. Thông tin nội dung: name (tiêu đề bản tin/tóm tắt cuốn hút có dấu đầy đủ), price (nhãn ngắn như "Bản tin ${scanDuration}s" hoặc "Tóm tắt ${scanDuration}s"), originalPrice (để trống ""), soldCount (ví dụ "Đang thịnh hành" hoặc "3 ý cốt lõi"), rating ("4.9"), reviewCount ("Cập nhật mới"), category (chủ đề), artVariant ("news" hoặc "summary"), description (tóm tắt bối cảnh 2 câu sắc nét), benefits (ĐÚNG 3 dữ kiện hoặc 3 ý cốt lõi quan trọng nhất).`
-          : `1. Thông tin sản phẩm: name (tên chuẩn có dấu đầy đủ), price (giá VNĐ), originalPrice (giá gốc), soldCount, rating, reviewCount, category, artVariant ("fashion"|"beauty"|"tech"|"home"|"baby"|"sports"), description (2 câu sát thực tế), benefits (ĐÚNG 3 lợi ích bán hàng mạnh nhất).`,
+          ? `1. Thông tin nội dung: name (tiêu đề cuốn hút, rõ giá trị, có dấu đầy đủ), price (nhãn ngắn như "Bản tin ${scanDuration}s" hoặc "Tóm tắt ${scanDuration}s"), originalPrice (để trống ""), soldCount (ví dụ "Đang thịnh hành" hoặc "Insight cốt lõi"), rating ("4.9"), reviewCount ("Cập nhật mới"), category (chủ đề), artVariant ("news" hoặc "summary"), description (tóm tắt 2 câu đi thẳng vào trọng tâm và hệ quả chính), benefits (ĐÚNG 3 insight/dữ kiện sắc nét có số liệu hoặc tác động cụ thể từ bài gốc — không viết câu chung chung).`
+          : `1. Thông tin sản phẩm: name (tên chuẩn có dấu đầy đủ), price (giá VNĐ), originalPrice (giá gốc), soldCount, rating, reviewCount, category, artVariant ("fashion"|"beauty"|"tech"|"home"|"baby"|"sports"), description (2 câu sát thực tế, có thông số/công dụng cụ thể), benefits (ĐÚNG 3 điểm ăn tiền thực tế nhất).`,
         `2. Gợi ý cấu hình video tối ưu:`,
         `   - recommendedStyle: "${targetFormat}"`,
         `   - recommendedTone: chọn 1 trong: "Chân Thật - Gần Gũi" | "Bản Tin Chuyên Nghiệp" | "Hài Hước" | "Sang Trọng - Chuyên Nghiệp" | "Chốt Sale Mạnh Mẽ" | "Kể Chuyện Cuốn Hút"`,
         `   - recommendedVoice: "Giọng Nữ Miền Bắc" | "Giọng Nữ Miền Nam" | "Giọng Nam Miền Bắc" | "Giọng Nam Miền Nam"`,
         `   - recommendedAvatarName: chọn 1 trong 6 MC: "Linh Anh", "Minh Anh", "Thảo Nguyên", "Quốc Bảo", "Đức Huy", "Phương Chi"`,
-        `3. Kịch bản ĐÚNG 6 cảnh khớp chính xác các mốc thời gian [${scanRanges.join(", ")}], tổng lời thoại BẮT BUỘC ĐẠT TỐI THIỂU ${Math.round(
-          scanDuration * 4.85
+        `3. Kịch bản ĐÚNG 6 cảnh khớp chính xác các mốc thời gian [${scanRanges.join(", ")}], tổng lời thoại BẮT BUỘC ĐẠT ${Math.round(
+          scanDuration * 4.75
         )}–${Math.round(
-          scanDuration * 5.4
-        )} từ tiếng Việt có dấu đầy đủ (mỗi cảnh viết đầy đặn 3 câu sâu sắc, khoảng ${Math.round(
-          (scanDuration * 4.85) / 6
+          scanDuration * 5.35
+        )} từ tiếng Việt có dấu đầy đủ (mỗi cảnh khoảng ${Math.round(
+          (scanDuration * 4.75) / 6
         )}–${Math.round(
-          (scanDuration * 5.4) / 6
-        )} từ) để khi đọc bằng giọng AI tiếng Việt, video thực sự dài trọn vẹn TỪ ${scanDuration} GIÂY (1 PHÚT) TRỞ LÊN, tự nhiên, giàu thông tin và không lặp ý.`,
-        `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh (bằng tiếng Việt có dấu), kèm caption đăng mạng xã hội và 6 hashtags phù hợp định dạng.`,
+          (scanDuration * 5.35) / 6
+        )} từ, 2–3 câu giàu thông tin, có nhịp kể chuyện cuốn hút) để khi đọc thành tiếng video dài trọn vẹn HƠN 1 PHÚT (${scanDuration}s+).`,
+        `4. 6 nhãn ngắn mô tả 6 hình ảnh minh họa phù hợp từng cảnh (bằng tiếng Việt có dấu), kèm caption kích thích bình luận/tương tác và 6 hashtags phù hợp định dạng.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -1373,7 +1482,7 @@ async function createServer() {
           store: false,
         });
         const timeoutErr = new Promise<never>((_resolve, reject) => {
-          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 10500);
+          setTimeout(() => reject(new Error("SCAN_TIMEOUT")), 16000);
         });
         interaction = await Promise.race([primaryCall, timeoutErr]);
       } catch (primaryErr: unknown) {
@@ -1523,6 +1632,7 @@ async function createServer() {
         link: trimmedInput,
         sourcePlatform,
         sourceAuthor: oembedMeta.author || pageMeta.author || undefined,
+        sourceExcerpt: pageMeta.excerpt ? pageMeta.excerpt.slice(0, 3600) : undefined,
         name: finalName,
         price:
           parsed.price?.trim() ||
@@ -1617,8 +1727,8 @@ async function createServer() {
       const isEditorial = formatKey === "news" || formatKey === "summary";
       const toneLabel = body.tone || "Chân Thật - Gần Gũi";
 
-      const minWords = Math.round(duration * 4.85);
-      const maxWords = Math.round(duration * 5.45);
+      const minWords = Math.round(duration * 4.75);
+      const maxWords = Math.round(duration * 5.35);
       const perSceneWords = Math.round(minWords / 6);
 
       const prompt = [
@@ -1628,21 +1738,28 @@ async function createServer() {
         !isEditorial && body.price
           ? `Giá ưu đãi: ${body.price}${body.originalPrice ? ` (Giá gốc: ${body.originalPrice})` : ""}, đã bán ${body.soldCount || "nhiều lượt"}, đánh giá ${body.rating || "4.9"} sao.`
           : "",
-        `3 ý cốt lõi / lợi ích chính cần đưa vào kịch bản: ${benefitsText || "giá trị rõ ràng, dễ hiểu, đáng chú ý"}.`,
-        body.description ? `Bối cảnh / mô tả chi tiết: ${restoreVietnameseDiacritics(body.description)}.` : "",
+        `3 ý cốt lõi / insight chính cần đào sâu: ${benefitsText || "giá trị rõ ràng, dữ kiện thực tế cụ thể"}.`,
+        body.description ? `Tóm tắt bối cảnh: ${restoreVietnameseDiacritics(body.description)}.` : "",
+        body.sourceExcerpt
+          ? `NỘI DUNG GỐC TRÍCH TỪ ĐƯỜNG DẪN (BẮT BUỘC khai thác dữ kiện, con số, quy định, so sánh và chi tiết đắt giá trực tiếp từ đây — tuyệt đối không nói chung chung):\n"""\n${body.sourceExcerpt.slice(
+              0,
+              3600
+            )}\n"""`
+          : "",
         `Tông giọng kịch bản: ${toneLabel}.`,
         body.previousHook
-          ? `YÊU CẦU LÀM MỚI KỊCH BẢN (phiên bản #${body.variationSeed || 2}): Hãy viết một góc tiếp cận MỚI HẲN và câu mở đầu (Hook) HOÀN TOÀN KHÁC với câu cũ này: "${body.previousHook.slice(
+          ? `YÊU CẦU LÀM MỚI KỊCH BẢN (phiên bản #${body.variationSeed || 2}): Hãy chọn một GÓC TIẾP CẬN MỚI HẲN từ bài gốc và viết câu mở đầu (Hook) HOÀN TOÀN KHÁC với câu cũ này: "${body.previousHook.slice(
               0,
               140
-            )}". Thay đổi cách dẫn dắt, từ ngữ và nhịp câu để người xem thấy rõ sự khác biệt.`
+            )}". Thay đổi cách dẫn dắt, trọng tâm phân tích và câu hỏi tương tác cuối video.`
           : "",
-        `Yêu cầu chất lượng biên kịch (BẮT BUỘC ĐẠT ĐỘ DÀI THỰC TẾ TỪ ${duration} GIÂY TRỞ LÊN):`,
+        `Yêu cầu chất lượng biên kịch (BẮT BUỘC ĐẠT ĐỘ DÀI THỰC TẾ HƠN 1 PHÚT · ${duration} GIÂY TRỞ LÊN):`,
         `- Viết ĐÚNG 6 cảnh khớp chính xác các mốc thời gian: ${ranges.join(", ")}.`,
         `- 100% lời thoại và caption PHẢI viết bằng tiếng Việt CÓ DẤU ĐẦY ĐỦ, chuẩn chính tả, TUYỆT ĐỐI KHÔNG dùng tiếng Việt không dấu.`,
-        `- Tổng lời thoại tiếng Việt có dấu BẮT BUỘC phải đạt khoảng ${minWords}–${maxWords} từ (trung bình ~${perSceneWords}–${perSceneWords + 10} từ mỗi cảnh, gồm 3 câu đầy đặn, sâu sắc) để khi giọng AI đọc thành tiếng video đạt thời lượng trọn vẹn ${duration} giây (từ 1 phút) trở lên.`,
+        `- Tổng lời thoại đạt khoảng ${minWords}–${maxWords} từ (trung bình ~${perSceneWords}–${perSceneWords + 10} từ mỗi cảnh, gồm 2–3 câu sắc nét, giàu dữ kiện, có câu nối mạch lạc) để khi giọng AI đọc thành tiếng video dài trọn vẹn từ ${duration} giây trở lên.`,
+        `- CẤM lan man, CẤM câu đệm rỗng, CẤM liệt kê máy móc "Thứ nhất... Thứ hai... Thứ ba...". Ưu tiên diễn đạt bằng tiếng Việt tự nhiên thay vì chèn từ tiếng Anh không cần thiết.`,
         `- Không viết ký hiệu kỹ thuật thừa trong lời thoại (không ghi [nhạc], [cười], hay số cảnh bên trong dialogue).`,
-        `- Kèm 1 caption hấp dẫn phù hợp định dạng và 6 hashtags tiếng Việt liên quan.`,
+        `- Kèm 1 caption gợi tương tác/bình luận mạnh và 6 hashtags tiếng Việt liên quan.`,
       ]
         .filter(Boolean)
         .join("\n");
@@ -1690,7 +1807,7 @@ async function createServer() {
           },
         });
         const timeoutErr = new Promise<never>((_resolve, reject) => {
-          setTimeout(() => reject(new Error("SCRIPT_TIMEOUT")), 13000);
+          setTimeout(() => reject(new Error("SCRIPT_TIMEOUT")), 18000);
         });
         interaction = await Promise.race([primaryCall, timeoutErr]);
       } catch (primaryErr: unknown) {
@@ -1859,12 +1976,16 @@ async function createServer() {
         return;
       }
 
-      // Normalize Vietnamese bank names & financial acronyms ONLY for speech synthesis
-      // (on-screen subtitles and scripts remain authentic spelling like Techcombank, HDBank, MB Bank, Vietcombank)
-      const spokenText = normalizeVietnameseTtsText(trimmedText);
+      // Dual-pipeline TTS normalization (on-screen subtitles/scripts stay authentic spelling!):
+      // 1) geminiSpokenText: preserves natural English words/phrases so Gemini's multilingual neural voice
+      //    pronounces Vietnamese-English code-switching smoothly & naturally.
+      // 2) fallbackSpokenText: converts English terms/phrases/acronyms to smooth Vietnamese phonetics
+      //    for monolingual Vietnamese fallback engines (BV074/BV075 & Google Translate vi).
+      const geminiSpokenText = normalizeTextForGeminiTts(trimmedText);
+      const fallbackSpokenText = normalizeVietnameseTtsText(trimmedText);
       const safeVoiceLabel = voiceLabel || "Giọng Nữ Miền Bắc";
       const safeSpeed = speed || "normal";
-      const cacheKey = `v2|${spokenText}|${safeVoiceLabel}|${safeSpeed}`;
+      const cacheKey = `v3|${geminiSpokenText}|${safeVoiceLabel}|${safeSpeed}`;
 
       const cached = ttsCache.get(cacheKey);
       if (cached) {
@@ -1880,7 +2001,7 @@ async function createServer() {
         ttsCache.set(cacheKey, entry);
       };
 
-      // Attempt 1: Gemini 3.8 Flash Lite TTS (only if not in cooldown and bounded to 3.5s)
+      // Attempt 1: Gemini 3.8 Flash Lite TTS (native multilingual code-switching, 9.5s budget for 60s+ scenes)
       if (process.env.GEMINI_API_KEY && Date.now() >= geminiTtsCooldownUntil) {
         try {
           const { voice, style } = mapVoiceToGeminiSpeaker(safeVoiceLabel);
@@ -1890,17 +2011,19 @@ async function createServer() {
               : safeSpeed === "slow"
                 ? "Speak at a calm, unhurried, clear pace."
                 : "Speak at a natural conversational pace.";
+          const bilingualInstruction =
+            "Speak fluent, expressive Vietnamese and pronounce any embedded English words, tech terms, or brand names smoothly and naturally with human cadence—never robotic, never spelling English words letter by letter.";
 
           const geminiPromise = audioAi.interactions.create({
             model: "gemini-3.8-flash-lite-tts",
             input: [
               {
                 type: "text",
-                text: spokenText,
+                text: geminiSpokenText,
                 annotations: [
                   {
                     type: "speech_metadata",
-                    style: `${style}. ${paceInstruction}`,
+                    style: `${style}. ${paceInstruction} ${bilingualInstruction}`,
                   },
                 ],
               },
@@ -1918,7 +2041,7 @@ async function createServer() {
           });
 
           const timeoutErr = new Promise<never>((_resolve, reject) => {
-            setTimeout(() => reject(new Error("TTS_TIMEOUT")), 3500);
+            setTimeout(() => reject(new Error("TTS_TIMEOUT")), 9500);
           });
 
           const interaction = await Promise.race([geminiPromise, timeoutErr]);
@@ -1939,19 +2062,18 @@ async function createServer() {
             msg.includes("429") ||
             msg.includes("Rate limit") ||
             msg.includes("RESOURCE_EXHAUSTED") ||
-            msg.includes("quota") ||
-            msg.includes("TTS_TIMEOUT")
+            msg.includes("quota")
           ) {
-            // Brief 3-minute cooldown on quota exhaustion or stall so preview voice switching stays instant (~1s)
-            geminiTtsCooldownUntil = Date.now() + 3 * 60 * 1000;
+            // Brief 2-minute cooldown ONLY on genuine quota/rate-limit errors (never on transient timeout)
+            geminiTtsCooldownUntil = Date.now() + 2 * 60 * 1000;
           }
-          console.warn("[/api/tts] Gemini TTS unavailable, trying neural Vietnamese voice:", msg);
+          console.warn("[/api/tts] Gemini TTS unavailable, trying phoneticized neural Vietnamese voice:", msg);
         }
       }
 
-      // Attempt 2: Voice-aware Vietnamese Neural TTS (distinct Male BV075 vs Female BV074 voices!)
+      // Attempt 2: Voice-aware Vietnamese Neural TTS (distinct Male BV075 vs Female BV074 voices + phoneticized English!)
       try {
-        const chunks = splitVietnameseTtsChunks(spokenText, 175);
+        const chunks = splitVietnameseTtsChunks(fallbackSpokenText, 175);
         const neuralVoiceCode = safeVoiceLabel.includes("Nam")
           ? "BV075_streaming"
           : "BV074_streaming";
@@ -1991,8 +2113,8 @@ async function createServer() {
         console.warn("[/api/tts] Neural fallback failed, switching to standard MP3:", msg);
       }
 
-      // Attempt 3: Ultra-fast Vietnamese MP3 safety net (~0.2s)
-      const fallbackAudio = await synthesizeVietnameseMp3Fallback(spokenText);
+      // Attempt 3: Ultra-fast Vietnamese MP3 safety net with phoneticized English
+      const fallbackAudio = await synthesizeVietnameseMp3Fallback(fallbackSpokenText);
       const payload = {
         ...fallbackAudio,
         provider: "vidsale-vi-tts",

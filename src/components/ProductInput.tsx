@@ -15,6 +15,7 @@ import {
   Megaphone,
   Newspaper,
   Play,
+  Plus,
   ShoppingBag,
   Sparkles,
   Star,
@@ -78,6 +79,7 @@ interface ProductInputProps {
   onSmartScanComplete: (data: SmartScanPreparedData) => void;
   onNext: () => void;
   onJumpToStudio: () => void;
+  onStartNewVideo?: () => void;
   onApplyTemplate: (template: AdTemplateHook) => void;
 }
 
@@ -130,6 +132,7 @@ export function ProductInput({
   onSmartScanComplete,
   onNext,
   onJumpToStudio,
+  onStartNewVideo,
   onApplyTemplate,
 }: ProductInputProps) {
   const { lang, tr } = useLanguage();
@@ -225,6 +228,7 @@ export function ProductInput({
         link?: string;
         sourcePlatform?: SourcePlatform;
         sourceAuthor?: string;
+        sourceExcerpt?: string;
         name?: string;
         price?: string;
         originalPrice?: string;
@@ -322,6 +326,7 @@ export function ProductInput({
         link: data.link || trimmedLink,
         sourcePlatform: srcPlatform,
         sourceAuthor: data.sourceAuthor,
+        sourceExcerpt: data.sourceExcerpt,
         recommendedFormat: recStyle,
         name: resolvedName,
         price: data.price || (recSpec.isEditorial ? recSpec.shortName : "149.000đ"),
@@ -788,14 +793,27 @@ export function ProductInput({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={onJumpToStudio}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-5 py-3 text-sm font-extrabold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Play className="h-4 w-4 fill-[#0F0F0F]" />
-                  <span>{tr("Xem & Xuất Video Ngay", "Preview & Export Now")}</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onJumpToStudio}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#FACC15] px-5 py-3 text-sm font-extrabold text-[#0F0F0F] hover:bg-[#FDE047] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <Play className="h-4 w-4 fill-[#0F0F0F]" />
+                    <span>{tr("Xem & Xuất Video Ngay", "Preview & Export Now")}</span>
+                  </button>
+
+                  {onStartNewVideo && (
+                    <button
+                      type="button"
+                      onClick={onStartNewVideo}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#343448] bg-[#161622] px-4 py-3 text-xs sm:text-sm font-bold text-zinc-200 hover:border-[#7C3AED] hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Plus className="h-4 w-4 text-[#FACC15] stroke-[2.5]" />
+                      <span>{tr("Tạo Video Mới", "New Video")}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 
