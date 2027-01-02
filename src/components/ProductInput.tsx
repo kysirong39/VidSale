@@ -269,7 +269,7 @@ export function ProductInput({
         data = apiRes.data;
         const existingUrls = Array.isArray(data.verifiedImageUrls) ? data.verifiedImageUrls : [];
         const scannedEditorial = isEditorialFormat(data.recommendedStyle);
-        if (existingUrls.length < 4 && data.name) {
+        if (existingUrls.length < 6 && data.name) {
           const clientTopUp = await searchProductImagesClient(
             data.name,
             6,
@@ -315,7 +315,7 @@ export function ProductInput({
       const scannedImages: ProductMediaItem[] = labels.slice(0, 6).map((label, idx) => ({
         id: `scan-img-${Date.now()}-${idx}`,
         label,
-        imageUrl: webUrls[idx] || undefined,
+        imageUrl: webUrls[idx] || (webUrls.length > 0 ? webUrls[idx % webUrls.length] : undefined),
         artVariant: idx === 4 && variant === "fashion" ? "colors" : variant,
         accentHex: GALLERY_ACCENTS[idx % GALLERY_ACCENTS.length],
         selected: idx < 6,
@@ -424,8 +424,8 @@ export function ProductInput({
         ...product,
         images: product.images.map((img, idx) => ({
           ...img,
-          imageUrl: urls[idx] || img.imageUrl,
-          selected: idx < urls.length ? true : img.selected,
+          imageUrl: urls[idx] || (urls.length > 0 ? urls[idx % urls.length] : img.imageUrl),
+          selected: true,
         })),
       });
     } catch (err: unknown) {

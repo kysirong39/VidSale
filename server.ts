@@ -13,6 +13,7 @@ import {
   ensureAccentedVietnameseText,
   restoreVietnameseDiacritics,
 } from "./src/utils/vietnameseText.ts";
+import { buildTopicLockedVisualQueries } from "./src/utils/visualQueryBuilder.ts";
 
 dotenv.config();
 
@@ -688,8 +689,12 @@ async function extractPageContentAndImages(
 
     const articleContainerMatch =
       html.match(
-        /<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*(?:detail-content|contentdetail|fck_detail|singular-content|article-body|maincontent|entry-content|post-content|article-content|news-content)[^"']*["'][^>]*>([\s\S]{300,180000})/i
-      ) || html.match(/<article\b[^>]*>([\s\S]{300,180000})<\/article>/i);
+        /<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*\b(?:knc-content|fck_detail|detail-content|singular-content|article-body|entry-content|post-content|article-content|news-content|main-detail|content-detail)\b[^"']*["'][^>]*>([\s\S]{300,180000})/i
+      ) ||
+      html.match(/<article\b[^>]*>([\s\S]{300,180000})<\/article>/i) ||
+      html.match(
+        /<(?:div|article|section)[^>]+(?:class|id)=["'][^"']*(?:contentdetail|maincontent)[^"']*["'][^>]*>([\s\S]{300,180000})/i
+      );
 
     const containerExcerpt = articleContainerMatch?.[1]
       ? extractStructuredReadableText(articleContainerMatch[1])
@@ -700,7 +705,7 @@ async function extractPageContentAndImages(
     const getImageDedupKey = (urlStr: string): string => {
       try {
         const u = new URL(urlStr);
-        // Deduplicate CafeF/VCCorp resized variants (e.g. /thumb_w/640/.../image10-xxx.png vs /.../image10-xxx.png)
+        // Deduplicate CafeF/GenK/VCCorp resized variants (e.g. /thumb_w/640/.../image10-xxx.png vs /.../image10-xxx.png)
         const fileName = u.pathname.split("/").pop()?.toLowerCase() || "";
         return fileName.length >= 10 ? `${u.hostname.toLowerCase()}/${fileName}` : urlStr;
       } catch {
@@ -727,6 +732,8 @@ async function extractPageContentAndImages(
           lower.includes("placeholder") ||
           lower.includes("digicert") ||
           lower.includes("web_images/") ||
+          lower.includes("ggnewslogo") ||
+          lower.includes("vccorp-m.") ||
           lower.includes("logo.") ||
           lower.includes("-logo") ||
           lower.includes("_logo") ||
@@ -737,11 +744,11 @@ async function extractPageContentAndImages(
         ) {
           return;
         }
-        // Reject tiny sidebar/related-post thumbnails (keep hero og:image and full-size article photos)
+        // Reject sidebar/related-post cropped thumbnails (e.g. VCCorp/GenK/CafeF /zoom/465_290/, /zoom/222_290/, /thumb_w/80/)
         if (
           !isPrimaryMeta &&
-          (/\/zoom\/[12]\d\d_/i.test(lower) ||
-            /\/thumb_w\/[123]\d\d\//i.test(lower) ||
+          (/\/zoom\/\d+_\d+\//i.test(lower) ||
+            /\/thumb_w\/(?:[1-9]\d|[123]\d\d)\//i.test(lower) ||
             lower.includes("thumb-noi-dau") ||
             lower.includes("icon-") ||
             lower.includes("/icons/"))
@@ -891,76 +898,7 @@ function buildSmartVisualQueries(
   isEditorial: boolean,
   extraLabels: string[] = []
 ): string[] {
-  const queries: string[] = [];
-  const seen = new Set<string>();
-  const pushQuery = (q: string) => {
-    const cleaned = q.replace(/[?!.,;:()[\]"]+/g, " ").replace(/\s+/g, " ").trim();
-    if (!cleaned || cleaned.length < 3) return;
-    const key = cleaned.toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    queries.push(cleaned);
-  };
-
-  const lowerRaw = rawQuery.toLowerCase();
-  const isBankTopic =
-    /(ngân hàng|bank|vietcombank|techcombank|hdbank|vpbank|vietinbank|bidv|agribank|sacombank|acb|tpbank|shb|vib|ocb|msb|\bmb\b)/i.test(
-      rawQuery
-    );
-
-  // 1. Named brands / banks / proper entities directly in the headline (gives spot-on editorial photos!)
-  const knownEntities = rawQuery.match(
-    /\b(?:Techcombank|Vietcombank|VietinBank|HDBank|VPBank|MBBank|MB\s*Bank|MB|Agribank|Sacombank|BIDV|ACB|TPBank|LPBank|SHB|VIB|OCB|MSB|SeABank|Eximbank|Petrovietnam|Vingroup|VinFast|Viettel|FPT|VNPT|Shopee|TikTok|YouTube|Samsung|Apple|iPhone|Tesla|OpenAI|Nvidia|Google)\b/gi
-  );
-  if (knownEntities) {
-    for (const rawEnt of knownEntities) {
-      const ent = rawEnt.trim();
-      if (/^mb$/i.test(ent) && isBankTopic) {
-        pushQuery("MB Bank ngân hàng trụ sở");
-      } else if (isBankTopic) {
-        pushQuery(`${ent} ngân hàng trụ sở`);
-      } else {
-        pushQuery(`${ent} Việt Nam`);
-      }
-    }
-  }
-
-  // 2. Concise Gemini scene labels if provided (filtered away from generic labels)
-  for (const label of extraLabels) {
-    const trimmed = label.trim();
-    if (
-      trimmed.length >= 4 &&
-      trimmed.length <= 55 &&
-      !/^(ảnh tiêu điểm|bối cảnh|điểm nhấn|góc nhìn|ảnh minh họa|khung hình|bình luận)/i.test(trimmed)
-    ) {
-      pushQuery(trimmed);
-    }
-  }
-
-  // 3. Concise core phrase (never send a 100-char sentence to Bing image search!)
-  const stripped = rawQuery
-    .replace(/^(vì sao|tại sao|lần đầu tiên|bất ngờ|chấn động|nóng|tin nhanh|điểm tin)\s+/i, "")
-    .replace(/[?!.,;:()[\]"]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const shortCore = stripped.split(" ").slice(0, 6).join(" ");
-
-  if (isBankTopic) {
-    pushQuery("ngân hàng Việt Nam trụ sở tài chính");
-    pushQuery("giao dịch ngân hàng số Việt Nam");
-  }
-
-  if (shortCore) {
-    pushQuery(shortCore);
-    const suffixes = isEditorial
-      ? ["Việt Nam", "kinh tế tài chính", "tin tức"]
-      : ["ảnh thật", "chính hãng", "review", "cận cảnh", "thực tế"];
-    for (const s of suffixes) {
-      pushQuery(`${shortCore} ${s}`);
-    }
-  }
-
-  return queries.slice(0, 12);
+  return buildTopicLockedVisualQueries(rawQuery, isEditorial, extraLabels, 0);
 }
 
 async function fetchBingCdnVisualsFast(
@@ -972,13 +910,13 @@ async function fetchBingCdnVisualsFast(
   if (queries.length === 0 || limit <= 0) return [];
 
   const verified = await Promise.all(
-    queries.slice(0, 10).map(async (q, idx) => {
+    queries.slice(0, 14).map(async (q, idx) => {
       const dims = isEditorial ? "w=960&h=720" : "w=800&h=800";
       const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
         q
       )}&${dims}&c=7&rs=1&p=0`;
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3200);
+      const timer = setTimeout(() => controller.abort(), 4500);
       try {
         const resp = await fetch(url, {
           signal: controller.signal,
@@ -1556,19 +1494,26 @@ async function createServer() {
 
       let webImages = await earlyImageSearchPromise;
       const aiImageLabels = Array.isArray(parsed.imageLabels) ? parsed.imageLabels : [];
-      if (proxiedDirectImages.length + webImages.length < 6 && finalName) {
-        const needed = Math.max(2, 6 - (proxiedDirectImages.length + webImages.length));
+      const currentUniqueCount = new Set([...proxiedDirectImages, ...webImages]).size;
+      if (currentUniqueCount < 6 && (bestExtractedTitle || finalName)) {
+        const needed = Math.max(2, 6 - currentUniqueCount);
+        const searchAnchor = bestExtractedTitle || finalName;
         const extra = await searchProductImagesOnWeb(
-          finalName,
-          needed,
+          searchAnchor,
+          needed + 2,
           isEditorial,
           aiImageLabels
         );
         webImages = [...webImages, ...extra];
       }
-      const verifiedImageUrls = Array.from(
+      const dedupedImages = Array.from(
         new Set([...proxiedDirectImages, ...webImages])
       ).slice(0, 6);
+      // Guarantee all 6 scene slots receive a real on-topic photo (never leave Scene 6 blank)
+      const verifiedImageUrls =
+        dedupedImages.length > 0 && dedupedImages.length < 6
+          ? Array.from({ length: 6 }, (_, idx) => dedupedImages[idx % dedupedImages.length])
+          : dedupedImages;
 
       const allowedVariants = new Set([
         "sports",

@@ -20,6 +20,7 @@ import {
   ensureAccentedVietnameseText,
   restoreVietnameseDiacritics,
 } from "./vietnameseText";
+import { buildTopicLockedVisualQueries } from "./visualQueryBuilder";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").trim().replace(/\/+$/, "");
 
@@ -1169,35 +1170,9 @@ async function extractFromSuppliedUrlClient(rawUrl: string): Promise<{
   return primaryRes;
 }
 
-const COMMERCIAL_SEARCH_ANGLES = [
-  "",
-  "ảnh thật",
-  "chính hãng",
-  "review",
-  "cận cảnh",
-  "thực tế",
-  "chi tiết",
-  "màu sắc",
-  "sử dụng",
-  "product",
-];
-
-const EDITORIAL_SEARCH_ANGLES = [
-  "",
-  "tin tức",
-  "minh họa",
-  "công nghệ",
-  "xu hướng",
-  "hiện đại",
-  "editorial",
-  "news",
-  "infographic",
-  "scene",
-];
-
 /**
- * Searches real crisp 800x800 visuals directly from the browser (works on GitHub Pages!)
- * using CORS-enabled Bing image CDN with byte-fingerprint deduplication.
+ * Searches real crisp topic-locked visuals directly from the browser (works on GitHub Pages!)
+ * using CORS-enabled Bing image CDN with byte-fingerprint deduplication and a 2-wave 6-photo guarantee.
  */
 export async function searchProductImagesClient(
   productQuery: string,
@@ -1221,100 +1196,75 @@ export async function searchProductImagesClient(
 
   if (!cleanQuery) return results;
 
-  const anglePool = isEditorial ? EDITORIAL_SEARCH_ANGLES : COMMERCIAL_SEARCH_ANGLES;
-  const totalAngles = anglePool.length;
-  const candidateQueries: string[] = [];
-  const seenQuery = new Set<string>();
-  const pushQ = (q: string) => {
-    const c = q.replace(/[?!.,;:()[\]"]+/g, " ").replace(/\s+/g, " ").trim();
-    if (!c || seenQuery.has(c.toLowerCase())) return;
-    seenQuery.add(c.toLowerCase());
-    candidateQueries.push(c);
+  const candidateQueries = buildTopicLockedVisualQueries(cleanQuery, isEditorial, [], seedOffset);
+  if (candidateQueries.length === 0) return results;
+
+  const dims = isEditorial ? "w=960&h=720" : "w=800&h=800";
+
+  const fetchBatch = async (batchQueries: string[], startIndex: number) => {
+    const verified = await Promise.all(
+      batchQueries.map(async (q, localIdx) => {
+        const idx = startIndex + localIdx;
+        const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
+          q
+        )}&${dims}&c=7&rs=1&p=0`;
+        const controller = new AbortController();
+        const timer = window.setTimeout(() => controller.abort(), 5500);
+        try {
+          const resp = await fetch(url, { signal: controller.signal });
+          if (!resp.ok) return null;
+          const ct = (resp.headers.get("content-type") || "").toLowerCase();
+          if (!ct.startsWith("image/") || ct.includes("svg")) return null;
+          const buf = await resp.arrayBuffer();
+          if (buf.byteLength < 5000) return null;
+          const bytes = new Uint8Array(buf);
+          const fingerprint = `${bytes.length}-${bytes[120] || 0}-${bytes[512] || 0}-${
+            bytes[Math.min(bytes.length - 1, 1400)] || 0
+          }`;
+          return { url, fingerprint };
+        } catch {
+          return null;
+        } finally {
+          window.clearTimeout(timer);
+        }
+      })
+    );
+
+    for (const item of verified) {
+      if (!item) continue;
+      if (seenFingerprints.has(item.fingerprint) || seenUrls.has(item.url)) continue;
+      seenFingerprints.add(item.fingerprint);
+      seenUrls.add(item.url);
+      results.push(item.url);
+      if (results.length >= limit) break;
+    }
   };
 
-  // Extract named Vietnamese banks / brands / companies first so multi-entity news headlines get spot-on photos!
-  const isBankTopic =
-    /(ngân hàng|bank|vietcombank|techcombank|hdbank|vpbank|vietinbank|bidv|agribank|sacombank|acb|tpbank|shb|vib|ocb|msb|\bmb\b)/i.test(
-      cleanQuery
-    );
-  const entities = cleanQuery.match(
-    /\b(?:Techcombank|Vietcombank|VietinBank|HDBank|VPBank|MBBank|MB\s*Bank|MB|Agribank|Sacombank|BIDV|ACB|TPBank|LPBank|SHB|VIB|OCB|MSB|SeABank|Eximbank|Petrovietnam|Vingroup|VinFast|Viettel|FPT|VNPT|Shopee|TikTok|YouTube|Samsung|Apple|iPhone|Tesla|OpenAI|Nvidia|Google)\b/gi
-  );
-  if (entities) {
-    for (const rawEnt of entities) {
-      const ent = rawEnt.trim();
-      if (/^mb$/i.test(ent) && isBankTopic) {
-        pushQ("MB Bank ngân hàng trụ sở");
-      } else if (isBankTopic) {
-        pushQ(`${ent} ngân hàng trụ sở`);
-      } else {
-        pushQ(`${ent} Việt Nam`);
+  // Wave 1: fetch first 12 topic-locked queries in parallel
+  await fetchBatch(candidateQueries.slice(0, 12), 0);
+
+  // Wave 2: if duplicates/timeouts left fewer than `limit` unique images, fetch remaining queries
+  if (results.length < limit && candidateQueries.length > 12) {
+    await fetchBatch(candidateQueries.slice(12), 12);
+  }
+
+  // Final guarantee: never leave Scene 6 (or any slot up to `limit`) empty
+  if (results.length < limit) {
+    for (let i = 0; i < candidateQueries.length && results.length < limit; i++) {
+      const fallbackUrl = `https://tse${(i % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
+        candidateQueries[i]
+      )}&${dims}&c=7&rs=1&p=0`;
+      if (!seenUrls.has(fallbackUrl)) {
+        seenUrls.add(fallbackUrl);
+        results.push(fallbackUrl);
       }
     }
   }
-  if (isBankTopic) {
-    pushQ("ngân hàng Việt Nam trụ sở tài chính");
-    pushQ("giao dịch ngân hàng số Việt Nam");
-  }
 
-  const conciseCore = cleanQuery
-    .replace(/^(vì sao|tại sao|lần đầu tiên|bất ngờ|chấn động|nóng|tin nhanh|điểm tin)\s+/i, "")
-    .replace(/[?!.,;:()[\]"]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .split(" ")
-    .slice(0, 6)
-    .join(" ");
-
-  for (let i = 0; i < 10 && candidateQueries.length < 10; i++) {
-    const angle = anglePool[(i + seedOffset * 3) % totalAngles];
-    pushQ(angle ? `${conciseCore || cleanQuery} ${angle}` : conciseCore || cleanQuery);
-  }
-
-  const dims = isEditorial ? "w=960&h=720" : "w=800&h=800";
-  const verified = await Promise.all(
-    candidateQueries.map(async (q, idx) => {
-      const url = `https://tse${(idx % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
-        q
-      )}&${dims}&c=7&rs=1&p=0`;
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 4200);
-      try {
-        const resp = await fetch(url, { signal: controller.signal });
-        if (!resp.ok) return null;
-        const ct = (resp.headers.get("content-type") || "").toLowerCase();
-        if (!ct.startsWith("image/") || ct.includes("svg")) return null;
-        const buf = await resp.arrayBuffer();
-        if (buf.byteLength < 5000) return null;
-        const bytes = new Uint8Array(buf);
-        const fingerprint = `${bytes.length}-${bytes[120] || 0}-${bytes[512] || 0}-${
-          bytes[Math.min(bytes.length - 1, 1400)] || 0
-        }`;
-        return { url, fingerprint };
-      } catch {
-        return null;
-      } finally {
-        window.clearTimeout(timer);
-      }
-    })
-  );
-
-  for (const item of verified) {
-    if (!item) continue;
-    if (seenFingerprints.has(item.fingerprint) || seenUrls.has(item.url)) continue;
-    seenFingerprints.add(item.fingerprint);
-    seenUrls.add(item.url);
-    results.push(item.url);
-    if (results.length >= limit) break;
-  }
-
-  if (results.length === 0) {
-    for (let i = 0; i < Math.min(limit, candidateQueries.length); i++) {
-      results.push(
-        `https://tse${(i % 4) + 1}.mm.bing.net/th?q=${encodeURIComponent(
-          candidateQueries[i]
-        )}&${dims}&c=7&rs=1&p=0`
-      );
+  if (results.length > 0 && results.length < limit) {
+    const baseLen = results.length;
+    while (results.length < limit) {
+      results.push(results[results.length % baseLen]);
     }
   }
 
