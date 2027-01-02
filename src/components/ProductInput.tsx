@@ -52,6 +52,13 @@ import {
 } from "../utils/clientApi";
 import { ProductVisual } from "./VisualAsset";
 import { useLanguage } from "../i18n/LanguageContext";
+import {
+  localizeFormat,
+  localizePlatformLabel,
+  localizePlatformShort,
+  localizeTemplate,
+  localizeVoice,
+} from "../i18n/localizedLabels";
 
 interface ProductInputProps {
   product: ProductInfo | null;
@@ -74,10 +81,16 @@ interface ProductInputProps {
   onApplyTemplate: (template: AdTemplateHook) => void;
 }
 
-const SCAN_MESSAGES = [
+const SCAN_MESSAGES_VI = [
   "Đang nhận diện nguồn & trích xuất dữ liệu gốc...",
   "Đang tổng hợp hình ảnh chuẩn nét từ nguồn & Internet...",
   "Đang viết kịch bản chuyên sâu & chọn giọng đọc phù hợp...",
+];
+
+const SCAN_MESSAGES_EN = [
+  "Detecting source & extracting original details...",
+  "Gathering HD visuals from source & the web...",
+  "Writing 60s+ script & matching the best AI voice...",
 ];
 
 const GALLERY_ACCENTS = ["#7C3AED", "#EC4899", "#FACC15", "#22D3EE", "#A855F7", "#38BDF8"];
@@ -90,20 +103,20 @@ const FORMAT_ICONS: Record<PrimaryVideoFormat, typeof ShoppingBag> = {
   summary: BookOpen,
 };
 
-function getPlatformDisplay(platform: SourcePlatform): { label: string; colorClass: string } {
+function getPlatformColorClass(platform: SourcePlatform): string {
   switch (platform) {
     case "shopee":
-      return { label: "Shopee", colorClass: "text-orange-400" };
+      return "text-orange-400";
     case "tiktok":
-      return { label: "TikTok", colorClass: "text-pink-400" };
+      return "text-pink-400";
     case "youtube":
-      return { label: "YouTube", colorClass: "text-red-400" };
+      return "text-red-400";
     case "facebook":
-      return { label: "Facebook", colorClass: "text-blue-400" };
+      return "text-blue-400";
     case "web":
-      return { label: "Web / Báo chí", colorClass: "text-emerald-400" };
+      return "text-emerald-400";
     default:
-      return { label: "Chủ đề trực tiếp", colorClass: "text-zinc-400" };
+      return "text-zinc-400";
   }
 }
 
@@ -119,7 +132,8 @@ export function ProductInput({
   onJumpToStudio,
   onApplyTemplate,
 }: ProductInputProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
+  const scanMessages = lang === "en" ? SCAN_MESSAGES_EN : SCAN_MESSAGES_VI;
   const [linkInput, setLinkInput] = useState(product?.link || "");
   const [preferredFormat, setPreferredFormat] = useState<"auto" | PrimaryVideoFormat>("auto");
   const [isScanning, setIsScanning] = useState(false);
@@ -156,7 +170,10 @@ export function ProductInput({
   };
 
   const detectedPlatform = detectSourcePlatform(linkInput);
-  const platformMeta = getPlatformDisplay(detectedPlatform);
+  const platformMeta = {
+    label: localizePlatformLabel(detectedPlatform, lang),
+    colorClass: getPlatformColorClass(detectedPlatform),
+  };
 
   const effectiveFormat: PrimaryVideoFormat =
     preferredFormat !== "auto"
@@ -164,6 +181,7 @@ export function ProductInput({
       : normalizeVideoFormat(product?.recommendedFormat || activeFormat);
   const effectiveIsEditorial = isEditorialFormat(effectiveFormat);
   const effectiveSpec = getVideoFormatSpec(effectiveFormat);
+  const localizedEffectiveSpec = localizeFormat(effectiveSpec, lang);
 
   const handleScanSource = async (overrideInput?: string, overrideFormat?: "auto" | PrimaryVideoFormat) => {
     if (isScanning) return;
@@ -389,7 +407,10 @@ export function ProductInput({
 
       if (urls.length === 0) {
         setScanError(
-          "Không tìm thấy ảnh mới phù hợp từ Internet cho tiêu đề này. Bạn có thể tải ảnh từ máy."
+          tr(
+            "Không tìm thấy ảnh mới phù hợp từ Internet cho tiêu đề này. Bạn có thể tải ảnh từ máy.",
+            "No new matching web photos found for this title. You can upload images from your device."
+          )
         );
         return;
       }
@@ -403,7 +424,9 @@ export function ProductInput({
         })),
       });
     } catch (err: unknown) {
-      setScanError(err instanceof Error ? err.message : "Lỗi tìm ảnh minh họa.");
+      setScanError(
+        err instanceof Error ? err.message : tr("Lỗi tìm ảnh minh họa.", "Error searching for images.")
+      );
     } finally {
       setSearchingImages(false);
     }
@@ -668,7 +691,7 @@ export function ProductInput({
                   }}
                   className="font-semibold text-zinc-300 hover:text-[#FACC15] transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
-                  {src.shortLabel}
+                  {localizePlatformShort(src.shortLabel, src.id, lang)}
                 </button>
                 {idx < SOURCE_PLATFORMS.length - 1 && (
                   <span aria-hidden="true" className="text-zinc-700">·</span>
@@ -683,7 +706,9 @@ export function ProductInput({
           <div className="mt-5 rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200 flex items-start gap-2.5">
             <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-semibold text-red-300">Lưu ý khi phân tích nguồn</p>
+              <p className="font-semibold text-red-300">
+                {tr("Lưu ý khi phân tích nguồn", "Source analysis notice")}
+              </p>
               <p className="mt-0.5 text-red-200/90">{scanError}</p>
             </div>
           </div>
@@ -696,7 +721,7 @@ export function ProductInput({
               <div className="flex items-center gap-3">
                 <Loader2 className="h-5 w-5 animate-spin text-[#EC4899]" />
                 <span className="text-base font-semibold text-white">
-                  {SCAN_MESSAGES[scanStage]}
+                  {scanMessages[scanStage]}
                 </span>
               </div>
               <span className="font-mono text-xs tabular-nums text-zinc-400">
@@ -710,7 +735,7 @@ export function ProductInput({
               />
             </div>
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-zinc-400">
-              {SCAN_MESSAGES.map((msg, idx) => (
+              {scanMessages.map((msg, idx) => (
                 <span
                   key={msg}
                   className={idx <= scanStage ? "text-zinc-200 font-medium" : "text-zinc-600"}
@@ -740,12 +765,15 @@ export function ProductInput({
                     </span>
                   </p>
                   <p className="text-xs sm:text-sm text-zinc-200 leading-relaxed">
-                    {tr("Định dạng:", "Format:")} <strong className="text-white">{summaryFormatSpec.name}</strong>
+                    {tr("Định dạng:", "Format:")}{" "}
+                    <strong className="text-white">
+                      {localizeFormat(summaryFormatSpec, lang).name}
+                    </strong>
                     {smartReadySummary.sourcePlatform && smartReadySummary.sourcePlatform !== "manual" && (
                       <>
                         {" · "}{tr("Nguồn:", "Source:")}{" "}
                         <strong className="text-white">
-                          {getPlatformDisplay(smartReadySummary.sourcePlatform).label}
+                          {localizePlatformLabel(smartReadySummary.sourcePlatform, lang)}
                         </strong>
                       </>
                     )}
@@ -755,7 +783,7 @@ export function ProductInput({
                     </strong>
                     {" · "}{tr("MC & Giọng:", "Host & Voice:")}{" "}
                     <strong className="text-white">
-                      {smartReadySummary.avatarName} ({smartReadySummary.voice})
+                      {smartReadySummary.avatarName} ({localizeVoice(smartReadySummary.voice, lang)})
                     </strong>
                   </p>
                 </div>
@@ -775,17 +803,20 @@ export function ProductInput({
             <div className="flex flex-wrap items-baseline justify-between gap-4">
               <div>
                 <h2 className="text-xl font-bold text-white">
-                  {product.name || (effectiveIsEditorial ? "Tiêu đề nội dung của bạn" : "Thông tin sản phẩm của bạn")}
+                  {product.name ||
+                    (effectiveIsEditorial
+                      ? tr("Tiêu đề nội dung của bạn", "Your Content Headline")
+                      : tr("Thông tin sản phẩm của bạn", "Your Product Details"))}
                 </h2>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-zinc-400">
                   <span className="font-semibold text-[#C4B5FD]">
-                    {effectiveSpec.name}
+                    {localizedEffectiveSpec.name}
                   </span>
                   {product.sourcePlatform && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className={getPlatformDisplay(product.sourcePlatform).colorClass}>
-                        {getPlatformDisplay(product.sourcePlatform).label}
+                      <span className={getPlatformColorClass(product.sourcePlatform)}>
+                        {localizePlatformLabel(product.sourcePlatform, lang)}
                       </span>
                     </>
                   )}
@@ -793,7 +824,7 @@ export function ProductInput({
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="font-mono font-bold text-[#FACC15] tabular-nums">
-                        {product.price || "Chưa nhập giá"}
+                        {product.price || tr("Chưa nhập giá", "No price set")}
                       </span>
                       {product.originalPrice && (
                         <span className="line-through text-zinc-500 font-mono tabular-nums">
@@ -801,7 +832,9 @@ export function ProductInput({
                         </span>
                       )}
                       <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">Đã bán {product.soldCount}</span>
+                      <span className="tabular-nums">
+                        {tr("Đã bán", "Sold")} {product.soldCount}
+                      </span>
                       <span aria-hidden="true">·</span>
                       <span className="inline-flex items-center gap-1 tabular-nums text-zinc-200">
                         <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
@@ -812,13 +845,18 @@ export function ProductInput({
                   {effectiveIsEditorial && product.sourceAuthor && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-zinc-300">Nguồn: {product.sourceAuthor}</span>
+                      <span className="text-zinc-300">
+                        {tr("Nguồn:", "Source:")} {product.sourceAuthor}
+                      </span>
                     </>
                   )}
                 </div>
               </div>
               <p className="text-xs text-zinc-400">
-                Kiểm tra nhanh và sửa trực tiếp nội dung bên dưới nếu cần.
+                {tr(
+                  "Kiểm tra nhanh và sửa trực tiếp nội dung bên dưới nếu cần.",
+                  "Review quickly and edit any details below if needed."
+                )}
               </p>
             </div>
 
@@ -828,13 +866,25 @@ export function ProductInput({
                 <div>
                   <h3 className="text-sm font-semibold text-white">
                     {effectiveIsEditorial
-                      ? "Hình ảnh minh họa đưa vào video (tự lấy từ nguồn & Internet)"
-                      : "Ảnh sản phẩm đưa vào video (tự lấy từ link & Internet)"}
+                      ? tr(
+                          "Hình ảnh minh họa đưa vào video (tự lấy từ nguồn & Internet)",
+                          "Visuals included in your video (from source & web)"
+                        )
+                      : tr(
+                          "Ảnh sản phẩm đưa vào video (tự lấy từ link & Internet)",
+                          "Product photos included in your video (from link & web)"
+                        )}
                   </h3>
                   <p className="mt-0.5 text-xs text-zinc-400">
                     {effectiveIsEditorial
-                      ? "Chọn các khung hình sát nội dung nhất — bạn có thể tìm thêm ảnh trên Internet hoặc tải ảnh từ máy."
-                      : "AI tự rà soát xóa logo shop bán hàng / nguồn web, giữ nguyên logo thương hiệu sản phẩm."}
+                      ? tr(
+                          "Chọn các khung hình sát nội dung nhất — bạn có thể tìm thêm ảnh trên Internet hoặc tải ảnh từ máy.",
+                          "Select the most relevant frames — search the web for more or upload your own."
+                        )
+                      : tr(
+                          "AI tự rà soát xóa logo shop bán hàng / nguồn web, giữ nguyên logo thương hiệu sản phẩm.",
+                          "AI filters out seller watermarks while keeping original brand logos clean."
+                        )}
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -849,7 +899,11 @@ export function ProductInput({
                     ) : (
                       <Globe className="h-3.5 w-3.5 text-[#7C3AED]" />
                     )}
-                    <span>{searchingImages ? "Đang tìm ảnh..." : "Tìm lại ảnh Internet"}</span>
+                    <span>
+                      {searchingImages
+                        ? tr("Đang tìm ảnh...", "Searching...")
+                        : tr("Tìm lại ảnh Internet", "Refresh Web Photos")}
+                    </span>
                   </button>
 
                   <button
@@ -858,7 +912,7 @@ export function ProductInput({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-[#323244] bg-[#1E1E28] px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:border-[#EC4899] hover:text-white cursor-pointer"
                   >
                     <ImagePlus className="h-3.5 w-3.5 text-[#EC4899]" />
-                    <span>Tải ảnh từ máy</span>
+                    <span>{tr("Tải ảnh từ máy", "Upload Photos")}</span>
                   </button>
                   <input
                     ref={imageUploadRef}
@@ -869,7 +923,7 @@ export function ProductInput({
                     className="hidden"
                   />
                   <span className="text-xs font-mono tabular-nums text-zinc-400">
-                    Đã chọn {selectedImageCount}/{product.images.length}
+                    {tr("Đã chọn", "Selected")} {selectedImageCount}/{product.images.length}
                   </span>
                 </div>
               </div>
@@ -973,7 +1027,7 @@ export function ProductInput({
                             onChange={(e) =>
                               onChangeProduct({ ...product, sourceAuthor: e.target.value })
                             }
-                            placeholder="VD: VnExpress, YouTube..."
+                            placeholder={tr("VD: VnExpress, YouTube...", "e.g. TechCrunch, YouTube...")}
                             className="w-full rounded-xl border border-[#2C2C3A] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                           />
                         </div>
@@ -1136,36 +1190,39 @@ export function ProductInput({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4">
-          {AD_TEMPLATE_HOOKS.map((tpl, index) => (
-            <button
-              key={tpl.id}
-              type="button"
-              onClick={() => onApplyTemplate(tpl)}
-              className={`group flex flex-col justify-between rounded-2xl border border-[#252530] bg-[#16161C] p-5 text-left transition-all duration-150 hover:border-[#EC4899]/70 hover:bg-[#1B1924] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899] ${
-                index < 2 ? "lg:col-span-3" : "lg:col-span-2"
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                  <span className="font-semibold text-[#EC4899] whitespace-nowrap">
-                    0{index + 1}. {tpl.tag}
-                  </span>
-                  <span className="truncate">{tpl.title}</span>
+          {AD_TEMPLATE_HOOKS.map((tpl, index) => {
+            const locTpl = localizeTemplate(tpl, lang);
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => onApplyTemplate(tpl)}
+                className={`group flex flex-col justify-between rounded-2xl border border-[#252530] bg-[#16161C] p-5 text-left transition-all duration-150 hover:border-[#EC4899]/70 hover:bg-[#1B1924] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EC4899] ${
+                  index < 2 ? "lg:col-span-3" : "lg:col-span-2"
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+                    <span className="font-semibold text-[#EC4899] whitespace-nowrap">
+                      0{index + 1}. {locTpl.tag}
+                    </span>
+                    <span className="truncate">{locTpl.title}</span>
+                  </div>
+                  <p className="mt-3 text-sm sm:text-base font-semibold leading-relaxed text-white">
+                    “{locTpl.hookText}”
+                  </p>
                 </div>
-                <p className="mt-3 text-sm sm:text-base font-semibold leading-relaxed text-white">
-                  “{tpl.hookText}”
-                </p>
-              </div>
 
-              <div className="mt-5 flex items-center justify-between border-t border-[#252532] pt-3.5 text-xs font-semibold text-[#FACC15]">
-                <span className="inline-flex items-center gap-1.5">
-                  <Zap className="h-3.5 w-3.5 fill-[#FACC15]" />
-                  {tr("Dùng khung kịch bản này", "Use this template")}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
-              </div>
-            </button>
-          ))}
+                <div className="mt-5 flex items-center justify-between border-t border-[#252532] pt-3.5 text-xs font-semibold text-[#FACC15]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Zap className="h-3.5 w-3.5 fill-[#FACC15]" />
+                    {tr("Dùng khung kịch bản này", "Use this template")}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-1" />
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
     </div>

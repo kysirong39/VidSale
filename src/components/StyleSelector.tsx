@@ -21,6 +21,7 @@ import type {
 } from "../types";
 import { VIDEO_FORMATS, normalizeVideoFormat } from "../data/mockData";
 import { useLanguage } from "../i18n/LanguageContext";
+import { localizeFormat, localizeTone } from "../i18n/localizedLabels";
 
 interface StyleSelectorProps {
   config: VideoStyleConfig;
@@ -29,16 +30,16 @@ interface StyleSelectorProps {
   onNext: () => void;
 }
 
-const DURATIONS: Array<{ value: VideoDuration; label: string; hint: string }> = [
-  { value: 60, label: "60 giây (1 phút)", hint: "Chuẩn tối thiểu · đủ ý & cuốn hút" },
-  { value: 75, label: "75 giây (1p15)", hint: "Phân tích sâu · tăng thời gian xem" },
-  { value: 90, label: "90 giây (1p30)", hint: "Toàn diện · điểm tin & review sâu" },
+const DURATIONS: Array<{ value: VideoDuration; hintVi: string; hintEn: string }> = [
+  { value: 60, hintVi: "Chuẩn tối thiểu · đủ ý & cuốn hút", hintEn: "Standard · concise & engaging" },
+  { value: 75, hintVi: "Phân tích sâu · tăng thời gian xem", hintEn: "Deeper dive · boosts watch time" },
+  { value: 90, hintVi: "Toàn diện · điểm tin & review sâu", hintEn: "Full breakdown · news & reviews" },
 ];
 
-const RATIOS: Array<{ value: VideoAspectRatio; label: string; subtitle: string }> = [
-  { value: "9:16", label: "9:16 Dọc", subtitle: "TikTok · Reels · Shorts" },
-  { value: "1:1", label: "1:1 Vuông", subtitle: "Facebook · Shopee Feed" },
-  { value: "16:9", label: "16:9 Ngang", subtitle: "YouTube · Website · TV" },
+const RATIOS: Array<{ value: VideoAspectRatio; labelVi: string; labelEn: string; subtitle: string }> = [
+  { value: "9:16", labelVi: "9:16 Dọc", labelEn: "9:16 Portrait", subtitle: "TikTok · Reels · Shorts" },
+  { value: "1:1", labelVi: "1:1 Vuông", labelEn: "1:1 Square", subtitle: "Facebook · Shopee Feed" },
+  { value: "16:9", labelVi: "16:9 Ngang", labelEn: "16:9 Wide", subtitle: "YouTube · Website · TV" },
 ];
 
 const TONES: Array<{ value: ScriptTone; desc: string }> = [
@@ -50,17 +51,71 @@ const TONES: Array<{ value: ScriptTone; desc: string }> = [
   { value: "Sang Trọng - Chuyên Nghiệp", desc: "Chỉnh chu, nâng tầm thương hiệu" },
 ];
 
-const CAPTION_STYLES: Array<{ value: CaptionStyle; label: string; desc: string }> = [
-  { value: "highlight", label: "Nổi Bật (Karaoke)", desc: "Chữ vàng sáng theo từng từ đọc" },
-  { value: "broadcast", label: "Bản Tin Thời Sự", desc: "Thanh phụ đề chuẩn truyền hình" },
-  { value: "minimal", label: "Tối Giản Hiện Đại", desc: "Sạch thoáng, tập trung vào hình ảnh" },
+const CAPTION_STYLES: Array<{
+  value: CaptionStyle;
+  labelVi: string;
+  labelEn: string;
+  descVi: string;
+  descEn: string;
+}> = [
+  {
+    value: "highlight",
+    labelVi: "Nổi Bật (Karaoke)",
+    labelEn: "Highlight (Karaoke)",
+    descVi: "Chữ vàng sáng theo từng từ đọc",
+    descEn: "Gold word-by-word synced highlight",
+  },
+  {
+    value: "broadcast",
+    labelVi: "Bản Tin Thời Sự",
+    labelEn: "Broadcast News",
+    descVi: "Thanh phụ đề chuẩn truyền hình",
+    descEn: "Clean TV news lower-third banner",
+  },
+  {
+    value: "minimal",
+    labelVi: "Tối Giản Hiện Đại",
+    labelEn: "Modern Minimal",
+    descVi: "Sạch thoáng, tập trung vào hình ảnh",
+    descEn: "Airy & crisp, keeps focus on visuals",
+  },
 ];
 
-const BGM_MOODS: Array<{ value: BgmMood; label: string; desc: string }> = [
-  { value: "upbeat", label: "Năng Động", desc: "Nhịp tươi nhẹ · bán hàng & review" },
-  { value: "news", label: "Bản Tin", desc: "Nhịp nền thời sự · tin tức nhanh" },
-  { value: "chill", label: "Thư Giãn", desc: "Êm dịu · tóm tắt & kiến thức" },
-  { value: "none", label: "Chỉ Giọng Đọc", desc: "Tắt nhạc nền, giữ giọng đọc sạch" },
+const BGM_MOODS: Array<{
+  value: BgmMood;
+  labelVi: string;
+  labelEn: string;
+  descVi: string;
+  descEn: string;
+}> = [
+  {
+    value: "upbeat",
+    labelVi: "Năng Động",
+    labelEn: "Upbeat",
+    descVi: "Nhịp tươi nhẹ · bán hàng & review",
+    descEn: "Fresh energy · sales & reviews",
+  },
+  {
+    value: "news",
+    labelVi: "Bản Tin",
+    labelEn: "Newsroom",
+    descVi: "Nhịp nền thời sự · tin tức nhanh",
+    descEn: "Broadcast pulse · breaking briefs",
+  },
+  {
+    value: "chill",
+    labelVi: "Thư Giãn",
+    labelEn: "Chill Lo-Fi",
+    descVi: "Êm dịu · tóm tắt & kiến thức",
+    descEn: "Warm & smooth · summaries & tips",
+  },
+  {
+    value: "none",
+    labelVi: "Chỉ Giọng Đọc",
+    labelEn: "Voice Only",
+    descVi: "Tắt nhạc nền, giữ giọng đọc sạch",
+    descEn: "No music bed, pure narration",
+  },
 ];
 
 const FORMAT_ICONS: Record<PrimaryVideoFormat, typeof ShoppingBag> = {
@@ -72,7 +127,7 @@ const FORMAT_ICONS: Record<PrimaryVideoFormat, typeof ShoppingBag> = {
 };
 
 export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelectorProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const activeFormat = normalizeVideoFormat(config.style);
   const currentCaptionStyle: CaptionStyle = config.captionStyle || "highlight";
   const currentBgmMood: BgmMood = config.bgmMood ?? "upbeat";
@@ -105,7 +160,7 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
           </h1>
         </div>
         <span className="text-xs text-zinc-400 font-mono tabular-nums whitespace-nowrap">
-          {activeFormatObj.shortName} · {config.duration}s · {config.aspectRatio}
+          {localizeFormat(activeFormatObj, lang).shortName} · {config.duration}s · {config.aspectRatio}
         </span>
       </div>
 
@@ -124,6 +179,7 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
           {VIDEO_FORMATS.map((fmt) => {
             const Icon = FORMAT_ICONS[fmt.id];
             const selected = activeFormat === fmt.id;
+            const locFmt = localizeFormat(fmt, lang);
             return (
               <button
                 key={fmt.id}
@@ -150,13 +206,15 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                     )}
                   </div>
 
-                  <h3 className="mt-3 text-sm font-bold text-white leading-snug">{fmt.name}</h3>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-400 line-clamp-2">{fmt.tagline}</p>
+                  <h3 className="mt-3 text-sm font-bold text-white leading-snug">{locFmt.name}</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-zinc-400 line-clamp-2">
+                    {locFmt.tagline}
+                  </p>
                 </div>
 
                 <div className="mt-3 pt-2.5 border-t border-[#262636]">
                   <p className="text-[11px] text-zinc-400 line-clamp-2 leading-snug">
-                    {fmt.framework}
+                    {locFmt.framework}
                   </p>
                 </div>
               </button>
@@ -186,7 +244,9 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                   }`}
                 >
                   <div className="font-mono text-sm sm:text-base font-bold tabular-nums">{item.value}s</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight line-clamp-1">{item.hint}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight line-clamp-1">
+                    {tr(item.hintVi, item.hintEn)}
+                  </div>
                 </button>
               );
             })}
@@ -211,7 +271,9 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                       : "border-[#282834] bg-[#111116] text-zinc-400 hover:border-[#3A3A4E] hover:text-zinc-200"
                   }`}
                 >
-                  <div className="font-mono text-sm font-bold tabular-nums">{item.label}</div>
+                  <div className="font-mono text-sm font-bold tabular-nums">
+                    {tr(item.labelVi, item.labelEn)}
+                  </div>
                   <div className="mt-0.5 text-[11px] text-zinc-400 leading-tight line-clamp-1">{item.subtitle}</div>
                 </button>
               );
@@ -228,6 +290,7 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
           {TONES.map((item) => {
             const active = config.tone === item.value;
+            const locTone = localizeTone(item.value, item.desc, lang);
             return (
               <button
                 key={item.value}
@@ -239,8 +302,10 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                     : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                 }`}
               >
-                <div className="text-xs sm:text-sm font-bold">{item.value}</div>
-                <div className="mt-0.5 text-[11px] sm:text-xs text-zinc-400 line-clamp-1">{item.desc}</div>
+                <div className="text-xs sm:text-sm font-bold">{locTone.label}</div>
+                <div className="mt-0.5 text-[11px] sm:text-xs text-zinc-400 line-clamp-1">
+                  {locTone.desc}
+                </div>
               </button>
             );
           })}
@@ -268,8 +333,12 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                       : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                   }`}
                 >
-                  <div className="text-xs font-bold leading-snug">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-2">{item.desc}</div>
+                  <div className="text-xs font-bold leading-snug">
+                    {tr(item.labelVi, item.labelEn)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-2">
+                    {tr(item.descVi, item.descEn)}
+                  </div>
                 </button>
               );
             })}
@@ -297,8 +366,10 @@ export function StyleSelector({ config, onChange, onBack, onNext }: StyleSelecto
                       : "border-[#282834] bg-[#111116] text-zinc-300 hover:border-[#3C3C50]"
                   }`}
                 >
-                  <div className="text-xs font-bold">{item.label}</div>
-                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-1">{item.desc}</div>
+                  <div className="text-xs font-bold">{tr(item.labelVi, item.labelEn)}</div>
+                  <div className="mt-0.5 text-[11px] text-zinc-400 leading-snug line-clamp-1">
+                    {tr(item.descVi, item.descEn)}
+                  </div>
                 </button>
               );
             })}

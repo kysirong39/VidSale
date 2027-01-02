@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Edit3, Eye, Film, ShoppingBag, Wallet, X } from "lucide-react";
 import type { DashboardDayMetric } from "../types";
 import { useLanguage } from "../i18n/LanguageContext";
+import { localizeDayLabel } from "../i18n/localizedLabels";
 
 interface DashboardProps {
   metrics: DashboardDayMetric[];
@@ -11,10 +12,13 @@ interface DashboardProps {
 
 type ChartMetricKey = "commission" | "views" | "orders";
 
-const CHART_LABELS: Record<ChartMetricKey, { title: string; unit: string; color: string }> = {
-  commission: { title: "Hoa hồng ước tính", unit: "đ", color: "#FACC15" },
-  views: { title: "Lượt xem ước tính", unit: "lượt xem", color: "#EC4899" },
-  orders: { title: "Đơn hàng ước tính", unit: "đơn", color: "#7C3AED" },
+const CHART_LABELS: Record<
+  ChartMetricKey,
+  { unitVi: string; unitEn: string; color: string }
+> = {
+  commission: { unitVi: "đ", unitEn: "VND", color: "#FACC15" },
+  views: { unitVi: "lượt xem", unitEn: "views", color: "#EC4899" },
+  orders: { unitVi: "đơn", unitEn: "orders", color: "#7C3AED" },
 };
 
 function formatVnd(amount: number): string {
@@ -26,7 +30,7 @@ export function Dashboard({
   savedVideosCount,
   onUpdateMetrics,
 }: DashboardProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [chartKey, setChartKey] = useState<ChartMetricKey>("commission");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(metrics.length - 1);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -189,14 +193,17 @@ export function Dashboard({
             </h2>
             {activePoint && (
               <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-                {tr("Ngày", "Day")} {activePoint.item.day} ({activePoint.item.dateLabel}):{" "}
+                {tr("Ngày", "Day")} {localizeDayLabel(activePoint.item.day, lang)} ({activePoint.item.dateLabel}):{" "}
                 <strong className="text-white font-mono">
                   {chartKey === "commission"
                     ? formatVnd(activePoint.item.commission)
-                    : `${activePoint.item[chartKey].toLocaleString("vi-VN")} ${CHART_LABELS[chartKey].unit}`}
+                    : `${activePoint.item[chartKey].toLocaleString("vi-VN")} ${tr(
+                        CHART_LABELS[chartKey].unitVi,
+                        CHART_LABELS[chartKey].unitEn
+                      )}`}
                 </strong>
                 {" · "}
-                {activePoint.item.videos} video
+                {activePoint.item.videos} {tr("video", "videos")}
               </p>
             )}
           </div>
@@ -228,7 +235,7 @@ export function Dashboard({
             viewBox={`0 0 ${width} ${height}`}
             className="w-full min-w-[560px] h-auto"
             role="img"
-            aria-label="Biểu đồ đường 7 ngày gần nhất"
+            aria-label={tr("Biểu đồ đường 7 ngày gần nhất", "Last 7 days line chart")}
           >
             <defs>
               <linearGradient id="wecanChartFill" x1="0" y1="0" x2="0" y2="1">
@@ -244,7 +251,7 @@ export function Dashboard({
               const label =
                 chartKey === "commission"
                   ? val >= 1000000
-                    ? `${(val / 1000000).toFixed(1)}tr`
+                    ? `${(val / 1000000).toFixed(1)}${tr("tr", "M")}`
                     : `${Math.round(val / 1000)}k`
                   : val >= 1000
                     ? `${(val / 1000).toFixed(0)}k`
@@ -310,7 +317,7 @@ export function Dashboard({
                     fontSize="11.5"
                     fontWeight={isHovered ? "700" : "500"}
                   >
-                    {pt.item.day} · {pt.item.dateLabel}
+                    {localizeDayLabel(pt.item.day, lang)} · {pt.item.dateLabel}
                   </text>
                 </g>
               );
@@ -348,7 +355,7 @@ export function Dashboard({
               {metrics.map((row) => (
                 <tr key={row.dateLabel} className="hover:bg-[#1B1B24]">
                   <td className="px-5 py-3 font-medium text-white whitespace-nowrap">
-                    {row.day} ({row.dateLabel})
+                    {localizeDayLabel(row.day, lang)} ({row.dateLabel})
                   </td>
                   <td className="px-5 py-3 text-right font-mono tabular-nums text-zinc-300">
                     {row.videos}
@@ -380,17 +387,20 @@ export function Dashboard({
             <div className="flex items-center justify-between border-b border-[#252532] pb-4">
               <div>
                 <h2 className="text-lg font-bold text-white">
-                  Nhập Tay Số Liệu Affiliate Thực Tế
+                  {tr("Nhập Tay Số Liệu Affiliate Thực Tế", "Enter Real Affiliate Metrics")}
                 </h2>
                 <p className="text-xs text-zinc-400">
-                  Cập nhật lượt xem, đơn hàng và hoa hồng thực tế từ Shopee / TikTok Shop của bạn.
+                  {tr(
+                    "Cập nhật lượt xem, đơn hàng và hoa hồng thực tế từ Shopee / TikTok Shop của bạn.",
+                    "Update actual views, orders, and commission from your Shopee or TikTok Shop dashboard."
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowEditModal(false)}
                 className="rounded-lg p-1.5 text-zinc-400 hover:bg-[#232330] hover:text-white cursor-pointer"
-                aria-label="Đóng"
+                aria-label={tr("Đóng", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -399,16 +409,16 @@ export function Dashboard({
             <form onSubmit={handleSaveMetrics} className="mt-5 space-y-4">
               <div className="space-y-2.5">
                 <div className="grid grid-cols-5 gap-2 text-xs font-semibold text-zinc-400 px-1">
-                  <span>Ngày</span>
-                  <span>Video</span>
-                  <span>Lượt xem</span>
-                  <span>Đơn hàng</span>
-                  <span>Hoa hồng (đ)</span>
+                  <span>{tr("Ngày", "Day")}</span>
+                  <span>{tr("Video", "Videos")}</span>
+                  <span>{tr("Lượt xem", "Views")}</span>
+                  <span>{tr("Đơn hàng", "Orders")}</span>
+                  <span>{tr("Hoa hồng (đ)", "Comm. (VND)")}</span>
                 </div>
                 {draftMetrics.map((row, idx) => (
                   <div key={row.dateLabel} className="grid grid-cols-5 gap-2 items-center">
                     <span className="text-xs font-semibold text-white">
-                      {row.day} ({row.dateLabel})
+                      {localizeDayLabel(row.day, lang)} ({row.dateLabel})
                     </span>
                     <input
                       type="number"
@@ -449,13 +459,13 @@ export function Dashboard({
                   onClick={() => setShowEditModal(false)}
                   className="rounded-xl border border-[#2F2F3E] px-4 py-2 text-sm font-medium text-zinc-300 hover:text-white cursor-pointer"
                 >
-                  Hủy
+                  {tr("Hủy", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   className="rounded-xl bg-[#FACC15] px-5 py-2 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer"
                 >
-                  Lưu Số Liệu Thật
+                  {tr("Lưu Số Liệu Thật", "Save Real Metrics")}
                 </button>
               </div>
             </form>

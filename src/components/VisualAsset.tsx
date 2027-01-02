@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AIAvatar, ProductMediaItem } from "../types";
+import { useLanguage } from "../i18n/LanguageContext";
 
 interface ProductVisualProps {
   imageUrl?: string;
@@ -23,6 +24,7 @@ export function ProductVisual({
   stageAspect = 1.2,
   className = "w-full h-full",
 }: ProductVisualProps) {
+  const { tr } = useLanguage();
   const [imgFailed, setImgFailed] = useState(false);
   const [naturalRatio, setNaturalRatio] = useState<number | null>(null);
 
@@ -110,18 +112,21 @@ export function ProductVisual({
   }
 
   // Bespoke studio visual canvas for secondary product slots & resilient fallback
-  const palettes: Record<NonNullable<ProductMediaItem["artVariant"]>, { bg1: string; bg2: string; stroke: string; tag: string }> = {
-    fabric: { bg1: "#241938", bg2: "#12101B", stroke: "#C084FC", tag: "Chất vải tuyết mưa" },
-    waistband: { bg1: "#2A1830", bg2: "#131018", stroke: "#F472B6", tag: "Form cạp cao 2 khuy" },
-    colors: { bg1: "#1D1B30", bg2: "#101018", stroke: "#FACC15", tag: "4 Màu Hot Trend" },
-    fashion: { bg1: "#261A3E", bg2: "#12111C", stroke: "#A855F7", tag: "Thời Trang" },
-    home: { bg1: "#291E14", bg2: "#141210", stroke: "#F59E0B", tag: "Gia Dụng" },
-    baby: { bg1: "#2E1924", bg2: "#151015", stroke: "#FB7185", tag: "Mẹ & Bé" },
-    beauty: { bg1: "#33162A", bg2: "#140F16", stroke: "#EC4899", tag: "Làm Đẹp" },
-    tech: { bg1: "#122136", bg2: "#0D121D", stroke: "#38BDF8", tag: "Điện Tử" },
-    sports: { bg1: "#122A2E", bg2: "#0D1418", stroke: "#22D3EE", tag: "Thể Thao & Phụ Kiện" },
-    news: { bg1: "#11243C", bg2: "#0B111C", stroke: "#38BDF8", tag: "Bản Tin Thời Sự" },
-    summary: { bg1: "#102C26", bg2: "#0B1513", stroke: "#10B981", tag: "Tóm Tắt Kiến Thức" },
+  const palettes: Record<
+    NonNullable<ProductMediaItem["artVariant"]>,
+    { bg1: string; bg2: string; stroke: string; tag: string }
+  > = {
+    fabric: { bg1: "#241938", bg2: "#12101B", stroke: "#C084FC", tag: tr("Chất vải tuyết mưa", "Premium Fabric") },
+    waistband: { bg1: "#2A1830", bg2: "#131018", stroke: "#F472B6", tag: tr("Form cạp cao 2 khuy", "High-Waist Fit") },
+    colors: { bg1: "#1D1B30", bg2: "#101018", stroke: "#FACC15", tag: tr("4 Màu Hot Trend", "4 Trending Shades") },
+    fashion: { bg1: "#261A3E", bg2: "#12111C", stroke: "#A855F7", tag: tr("Thời Trang", "Fashion") },
+    home: { bg1: "#291E14", bg2: "#141210", stroke: "#F59E0B", tag: tr("Gia Dụng", "Home & Living") },
+    baby: { bg1: "#2E1924", bg2: "#151015", stroke: "#FB7185", tag: tr("Mẹ & Bé", "Mom & Baby") },
+    beauty: { bg1: "#33162A", bg2: "#140F16", stroke: "#EC4899", tag: tr("Làm Đẹp", "Beauty") },
+    tech: { bg1: "#122136", bg2: "#0D121D", stroke: "#38BDF8", tag: tr("Điện Tử", "Electronics") },
+    sports: { bg1: "#122A2E", bg2: "#0D1418", stroke: "#22D3EE", tag: tr("Thể Thao & Phụ Kiện", "Sports & Gear") },
+    news: { bg1: "#11243C", bg2: "#0B111C", stroke: "#38BDF8", tag: tr("Bản Tin Thời Sự", "Breaking News") },
+    summary: { bg1: "#102C26", bg2: "#0B1513", stroke: "#10B981", tag: tr("Tóm Tắt Kiến Thức", "Knowledge Summary") },
   };
 
   const p = palettes[artVariant] || palettes.fashion;
@@ -253,13 +258,14 @@ interface AvatarVisualProps {
 }
 
 export function AvatarVisual({ avatar, className = "w-full h-full" }: AvatarVisualProps) {
+  const { tr } = useLanguage();
   const [imgFailed, setImgFailed] = useState(false);
 
   if (avatar.imageUrl && !imgFailed) {
     return (
       <img
         src={avatar.imageUrl}
-        alt={`Nhân vật AI ${avatar.name}`}
+        alt={tr(`Nhân vật AI ${avatar.name}`, `AI host ${avatar.name}`)}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={`${className} object-cover`}
@@ -283,7 +289,7 @@ export function AvatarVisual({ avatar, className = "w-full h-full" }: AvatarVisu
         background: `linear-gradient(155deg, ${style.bgFrom}, ${style.bgTo})`,
       }}
       role="img"
-      aria-label={`Nhân vật AI ${avatar.name}`}
+      aria-label={tr(`Nhân vật AI ${avatar.name}`, `AI host ${avatar.name}`)}
     >
       <svg viewBox="0 0 160 160" className="w-full h-full" fill="none">
         <circle cx="128" cy="30" r="24" fill={style.accent} fillOpacity="0.16" />

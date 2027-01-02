@@ -42,6 +42,12 @@ import { Pricing } from "./components/Pricing";
 import { AuthModal } from "./components/AuthModal";
 import { exportAffiliateVideo } from "./utils/videoExporter";
 import { useLanguage } from "./i18n/LanguageContext";
+import {
+  localizeFormat,
+  localizeIdeaProduct,
+  localizeTemplate,
+  localizeVoice,
+} from "./i18n/localizedLabels";
 import { useAuth } from "./context/AuthContext";
 
 const STORAGE_VIDEOS_KEY = "wecan_saved_videos_v1";
@@ -77,7 +83,7 @@ function buildCaptionForProduct(product: ProductInfo, style?: VideoStyleConfig["
 }
 
 export default function App() {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const { syncVideoToCloud, deleteVideoFromCloud } = useAuth();
   const [authModalOpen, setAuthModalOpen] = useState(false);
 
@@ -305,8 +311,12 @@ export default function App() {
       sourcePlatform: prepared.sourcePlatform,
     });
 
+    const locFmtName = localizeFormat(fmtSpec, lang).name;
     showToast(
-      `Đã tạo xong bộ ${fmtSpec.name} cho "${prepared.product.name}" cùng ${webPhotoCount} ảnh chuẩn nét!`
+      tr(
+        `Đã tạo xong bộ ${locFmtName} cho "${prepared.product.name}" cùng ${webPhotoCount} ảnh chuẩn nét!`,
+        `Prepared ${locFmtName} for "${prepared.product.name}" with ${webPhotoCount} HD photos!`
+      )
     );
   };
 
@@ -361,7 +371,13 @@ export default function App() {
     setCurrentSavedId(null);
     setActiveTab("create");
     setWizardStep(4);
-    showToast(`Đã nạp khung "${template.tag}" vào trình chỉnh sửa!`);
+    const locTag = localizeTemplate(template, lang).tag;
+    showToast(
+      tr(
+        `Đã nạp khung "${locTag}" vào trình chỉnh sửa!`,
+        `Loaded "${locTag}" template into the Studio editor!`
+      )
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -446,7 +462,14 @@ export default function App() {
     setSmartReadySummary(null);
     setActiveTab("create");
     setWizardStep(1);
-    showToast(`Đã nạp sẵn ý tưởng "${idea.name}" (${fmtSpec.shortName}) vào Bước 1!`);
+    const locIdeaName = localizeIdeaProduct(idea, lang).name;
+    const locShortFmt = localizeFormat(fmtSpec, lang).shortName;
+    showToast(
+      tr(
+        `Đã nạp sẵn ý tưởng "${locIdeaName}" (${locShortFmt}) vào Bước 1!`,
+        `Loaded "${locIdeaName}" (${locShortFmt}) into Step 1!`
+      )
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -541,7 +564,7 @@ export default function App() {
         await new Promise((resolve) => window.setTimeout(resolve, remaining));
       }
 
-      setGenerationStageText("Hoàn tất!");
+      setGenerationStageText(tr("Hoàn tất!", "Done!"));
       setGenerationProgress(100);
 
       const selectedImgs = prod.images.filter((i) => i.selected);
@@ -615,7 +638,12 @@ export default function App() {
       return next;
     });
     setActiveSceneIndex(Math.min(2, scenes.length));
-    showToast(`Đã chèn "${file.name}" vào Cảnh 3 (Cảnh Thật - Của Bạn)!`);
+    showToast(
+      tr(
+        `Đã chèn "${file.name}" vào Cảnh 3 (Cảnh Thật - Của Bạn)!`,
+        `Inserted "${file.name}" into Scene 3 (Your Real Clip)!`
+      )
+    );
   };
 
   const handleChangeVoiceInStep4 = (nextVoice: VoiceOption) => {
@@ -634,7 +662,13 @@ export default function App() {
       };
     });
     setScenes((prev) => prev.map((s) => ({ ...s, voice: nextVoice })));
-    showToast(`Đã cập nhật sang ${nextVoice} — đang phát thử trên video!`);
+    const locVoice = localizeVoice(nextVoice, lang);
+    showToast(
+      tr(
+        `Đã cập nhật sang ${locVoice} — đang phát thử trên video!`,
+        `Switched to ${locVoice} — previewing on video now!`
+      )
+    );
   };
 
   // Persist current video into My Videos (LocalStorage)
@@ -703,7 +737,9 @@ export default function App() {
     if (isDownloadingVideo) return;
     const prod = product || DEFAULT_SCANNED_PRODUCT;
     setIsDownloadingVideo(true);
-    setDownloadProgressText("Đang chuẩn bị giọng đọc & ảnh...");
+    setDownloadProgressText(
+      tr("Đang chuẩn bị giọng đọc & ảnh...", "Preparing voiceover & visuals...")
+    );
     try {
       const result = await exportAffiliateVideo({
         product: prod,
@@ -720,8 +756,10 @@ export default function App() {
       handleVideoDownloadedNotice(result.fileName);
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Không thể xuất tệp video trực tiếp.";
-      showToast(`Lỗi xuất video: ${msg}`);
+        err instanceof Error
+          ? err.message
+          : tr("Không thể xuất tệp video trực tiếp.", "Could not export video file directly.");
+      showToast(tr(`Lỗi xuất video: ${msg}`, `Video export error: ${msg}`));
     } finally {
       setIsDownloadingVideo(false);
       setDownloadProgressText("");
@@ -745,7 +783,12 @@ export default function App() {
     setHasGeneratedVideo(true);
     setActiveTab("create");
     setWizardStep(4);
-    showToast(`Đã mở bản sao từ "${video.productName}" để bạn chỉnh sửa!`);
+    showToast(
+      tr(
+        `Đã mở bản sao từ "${video.productName}" để bạn chỉnh sửa!`,
+        `Opened a copy of "${video.productName}" for editing!`
+      )
+    );
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -888,7 +931,12 @@ export default function App() {
                 onChange={setAvatarConfig}
                 onAddAvatar={(newAv) => {
                   setAvatars((prev) => [...prev, newAv]);
-                  showToast(`Đã thêm nhân vật AI "${newAv.name}"!`);
+                  showToast(
+                    tr(
+                      `Đã thêm nhân vật AI "${newAv.name}"!`,
+                      `Added custom AI host "${newAv.name}"!`
+                    )
+                  );
                 }}
                 onBack={() => setWizardStep(2)}
                 onNext={handleStep3Next}

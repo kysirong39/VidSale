@@ -50,6 +50,7 @@ import {
 } from "../utils/clientApi";
 import { AvatarVisual, ProductVisual } from "./VisualAsset";
 import { useLanguage } from "../i18n/LanguageContext";
+import { localizeFormat, localizeVoice } from "../i18n/localizedLabels";
 
 interface VideoPreviewProps {
   product: ProductInfo;
@@ -109,7 +110,7 @@ export function VideoPreview({
   onVideoDownloaded,
   onStartNewVideo,
 }: VideoPreviewProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -343,13 +344,18 @@ export function VideoPreview({
 
       if (autoPlayAfterRegenRef.current) {
         autoPlayAfterRegenRef.current = false;
-        flashRefreshNotice("Đã cập nhật kịch bản mới — đang phát từ Cảnh 1");
+        flashRefreshNotice(
+          tr(
+            "Đã cập nhật kịch bản mới — đang phát từ Cảnh 1",
+            "Script updated — playing from Scene 1"
+          )
+        );
         setIsMuted(false);
         setIsPlaying(true);
         setReplayTick((t) => t + 1);
       } else {
         setIsPlaying(false);
-        flashRefreshNotice("Đã cập nhật kịch bản mới");
+        flashRefreshNotice(tr("Đã cập nhật kịch bản mới", "New script applied"));
       }
     }
   }, [generationVersion]);
@@ -512,7 +518,12 @@ export function VideoPreview({
         setIsLoadingAudio(false);
         const msg = err instanceof Error ? err.message : "";
         if (msg && msg !== "STATIC_HOST" && !msg.toLowerCase().includes("abort")) {
-          setAudioError("Đang phát bằng giọng đọc dự phòng trên trình duyệt.");
+          setAudioError(
+            tr(
+              "Đang phát bằng giọng đọc dự phòng trên trình duyệt.",
+              "Playing with browser fallback voice."
+            )
+          );
         }
         speakWithBrowserFallback(currentScene.dialogue, sceneDurations[safeIndex] || 5);
       }
@@ -591,7 +602,12 @@ export function VideoPreview({
     setExportError(null);
     setIsExportingVideo(true);
     setExportProgress(5);
-    setExportStatusText("Đang chuẩn bị giọng đọc AI, nhạc nền và hình ảnh...");
+    setExportStatusText(
+      tr(
+        "Đang chuẩn bị giọng đọc AI, nhạc nền và hình ảnh...",
+        "Preparing AI voiceover, music & visuals..."
+      )
+    );
     try {
       const result = await exportAffiliateVideo({
         product,
@@ -610,7 +626,12 @@ export function VideoPreview({
       onVideoDownloaded?.(result.fileName);
     } catch (err: unknown) {
       const msg =
-        err instanceof Error ? err.message : "Không thể xuất tệp video trên trình duyệt này.";
+        err instanceof Error
+          ? err.message
+          : tr(
+              "Không thể xuất tệp video trên trình duyệt này.",
+              "Could not export video on this browser."
+            );
       setExportError(msg);
     } finally {
       window.setTimeout(() => {
@@ -771,7 +792,7 @@ export function VideoPreview({
     product.soldCount !== "N/A";
 
   const newsKickerLabel =
-    product.sourceAuthor || product.category || "Điểm Tin Hôm Nay";
+    product.sourceAuthor || product.category || tr("Điểm Tin Hôm Nay", "Today's Brief");
 
   return (
     <div className={`${compact ? "" : "lg:sticky lg:top-20"} space-y-3.5`}>
@@ -787,7 +808,7 @@ export function VideoPreview({
                   "Đang mô phỏng giao diện TikTok (nút tim/share không dính vào file video)",
                   "Simulating TikTok UI (overlay buttons are excluded from exported MP4)"
                 )
-              : `${formatSpec.shortName} · ${styleConfig.aspectRatio} · ${voice}${
+              : `${localizeFormat(formatSpec, lang).shortName} · ${styleConfig.aspectRatio} · ${localizeVoice(voice, lang)}${
                   bgmMood !== "none" ? tr(" · Nhạc nền", " · BGM") : ""
                 }`}
           </p>
@@ -833,7 +854,11 @@ export function VideoPreview({
               togglePlayPause();
             }
           }}
-          aria-label={isPlaying ? "Bấm để tạm dừng video" : "Bấm để phát video kèm giọng đọc AI"}
+          aria-label={
+            isPlaying
+              ? tr("Bấm để tạm dừng video", "Click to pause video")
+              : tr("Bấm để phát video kèm giọng đọc AI", "Click to play video with AI voiceover")
+          }
           className={`relative ${frameAspectClass} w-full overflow-hidden bg-[#0B0B10] select-none cursor-pointer group flex flex-col`}
         >
           {/* Ambient Background Layer */}
@@ -866,7 +891,7 @@ export function VideoPreview({
                 {avatar.name}
               </span>
               {isPlaying && !isMuted && !isLoadingAudio && (
-                <span className="flex items-end gap-0.5 h-2.5" aria-label="Đang nói">
+                <span className="flex items-end gap-0.5 h-2.5" aria-label={tr("Đang nói", "Speaking")}>
                   <span className="w-0.5 h-full bg-[#FACC15] rounded-full origin-bottom animate-eq-1" />
                   <span className="w-0.5 h-full bg-[#EC4899] rounded-full origin-bottom animate-eq-2" />
                   <span className="w-0.5 h-full bg-[#FACC15] rounded-full origin-bottom animate-eq-3" />
@@ -881,7 +906,7 @@ export function VideoPreview({
               {bgmMood !== "none" && isPlaying && !isMuted && (
                 <span
                   className="inline-flex items-center gap-1 rounded-md bg-black/55 px-1.5 py-1 text-[10px] text-zinc-300 backdrop-blur-sm border border-white/10"
-                  title="Nhạc nền đang bật"
+                  title={tr("Nhạc nền đang bật", "Background music active")}
                 >
                   <Music className="h-2.5 w-2.5 text-[#A78BFA]" />
                 </span>
@@ -944,7 +969,7 @@ export function VideoPreview({
                 <>
                   <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-md bg-red-600/95 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide text-white shadow-md">
                     <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-                    <span>TIN NHANH</span>
+                    <span>{tr("TIN NHANH", "BREAKING")}</span>
                     <span aria-hidden="true" className="opacity-65">·</span>
                     <span className="max-w-[115px] truncate font-semibold normal-case">
                       {newsKickerLabel}
@@ -963,7 +988,7 @@ export function VideoPreview({
               {formatId === "summary" && (
                 <div className="pointer-events-none absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-md bg-emerald-600/90 px-2.5 py-1 text-[10px] font-extrabold text-white backdrop-blur-md shadow-md">
                   <BookOpen className="h-3 w-3 shrink-0" />
-                  <span>TÓM TẮT</span>
+                  <span>{tr("TÓM TẮT", "SUMMARY")}</span>
                   <span aria-hidden="true" className="opacity-70">·</span>
                   <span className="tabular-nums">
                     {safeIndex + 1}/{scenes.length}
@@ -976,7 +1001,9 @@ export function VideoPreview({
                   <Star className="h-3 w-3 fill-[#FACC15] text-[#FACC15]" />
                   <span className="font-bold text-[#FACC15] tabular-nums">{product.rating}</span>
                   <span aria-hidden="true" className="text-zinc-500">·</span>
-                  <span className="tabular-nums">Đã bán {product.soldCount}</span>
+                  <span className="tabular-nums">
+                    {tr("Đã bán", "Sold")} {product.soldCount}
+                  </span>
                 </div>
               )}
 
@@ -1055,7 +1082,10 @@ export function VideoPreview({
                 </div>
               ) : (
                 <p className="text-[12px] font-bold leading-snug text-center text-[#FACC15]">
-                  Nhập lời thoại để xem phụ đề chạy theo giọng đọc...
+                  {tr(
+                    "Nhập lời thoại để xem phụ đề chạy theo giọng đọc...",
+                    "Enter script lines to preview synced captions..."
+                  )}
                 </p>
               )}
             </div>
@@ -1120,7 +1150,7 @@ export function VideoPreview({
                         {product.name}
                       </p>
                       <p className="font-mono text-[10px] font-bold tabular-nums leading-tight">
-                        {product.price} · Giỏ hàng TikTok
+                        {product.price} · {tr("Giỏ hàng TikTok", "TikTok Shop")}
                       </p>
                     </div>
                   </div>
@@ -1156,10 +1186,13 @@ export function VideoPreview({
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-extrabold text-white">
-                  Đang tạo lại kịch bản mới...
+                  {tr("Đang tạo lại kịch bản mới...", "Generating new script...")}
                 </p>
                 <p className="text-[11px] text-zinc-300">
-                  Video sẽ tự động làm mới &amp; phát lại ngay khi hoàn tất
+                  {tr(
+                    "Video sẽ tự động làm mới & phát lại ngay khi hoàn tất",
+                    "Video will automatically refresh & replay once ready"
+                  )}
                 </p>
               </div>
             </div>
@@ -1188,7 +1221,7 @@ export function VideoPreview({
               )}
               {isLoadingAudio && (
                 <span className="rounded-md bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-[#FACC15] backdrop-blur-sm">
-                  {tr("Đang tải", "Loading")} {voice}...
+                  {tr("Đang tải", "Loading")} {localizeVoice(voice, lang)}...
                 </span>
               )}
             </div>
@@ -1410,35 +1443,38 @@ export function VideoPreview({
                 <span className="font-semibold text-white">
                   {tr("Đổi giọng đọc toàn bộ video", "Change voice for entire video")}
                 </span>
-                <span className="text-[#EC4899] truncate ml-2">{voice}</span>
+                <span className="text-[#EC4899] truncate ml-2">{localizeVoice(voice, lang)}</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
-                {VOICE_LIST.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => {
-                      unlockAudioElement();
-                      stopAudio();
-                      setSceneProgress(0);
-                      setSpeechProgress(0);
-                      setAudioError(null);
-                      onChangeVoice(v);
-                      setShowVoicePicker(false);
-                      flashRefreshNotice(`Đang phát: ${v}`);
-                      setIsMuted(false);
-                      setIsPlaying(true);
-                      setReplayTick((t) => t + 1);
-                    }}
-                    className={`rounded-lg border px-2.5 py-2 text-xs font-medium text-left transition-colors cursor-pointer ${
-                      voice === v
-                        ? "border-[#7C3AED] bg-[#7C3AED]/20 text-white"
-                        : "border-[#262634] bg-[#101016] text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    {v}
-                  </button>
-                ))}
+                {VOICE_LIST.map((v) => {
+                  const voiceLabel = localizeVoice(v, lang);
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => {
+                        unlockAudioElement();
+                        stopAudio();
+                        setSceneProgress(0);
+                        setSpeechProgress(0);
+                        setAudioError(null);
+                        onChangeVoice(v);
+                        setShowVoicePicker(false);
+                        flashRefreshNotice(tr(`Đang phát: ${voiceLabel}`, `Now playing: ${voiceLabel}`));
+                        setIsMuted(false);
+                        setIsPlaying(true);
+                        setReplayTick((t) => t + 1);
+                      }}
+                      className={`rounded-lg border px-2.5 py-2 text-xs font-medium text-left transition-colors cursor-pointer ${
+                        voice === v
+                          ? "border-[#7C3AED] bg-[#7C3AED]/20 text-white"
+                          : "border-[#262634] bg-[#101016] text-zinc-400 hover:text-white"
+                      }`}
+                    >
+                      {voiceLabel}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

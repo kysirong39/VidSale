@@ -13,6 +13,11 @@ import { INITIAL_AVATARS, getVideoFormatSpec } from "../data/mockData";
 import { ProductVisual } from "./VisualAsset";
 import { VideoPreview } from "./VideoPreview";
 import { useLanguage } from "../i18n/LanguageContext";
+import {
+  localizeFormat,
+  localizeStatus,
+  localizeVoice,
+} from "../i18n/localizedLabels";
 
 interface MyVideosProps {
   videos: SavedVideo[];
@@ -35,7 +40,7 @@ export function MyVideos({
   onDeleteVideo,
   onCreateNew,
 }: MyVideosProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"Tất cả" | SavedVideoStatus>("Tất cả");
   const [previewVideo, setPreviewVideo] = useState<SavedVideo | null>(null);
@@ -109,7 +114,7 @@ export function MyVideos({
                   : "text-zinc-400 hover:text-white"
               }`}
             >
-              {st}
+              {localizeStatus(st, lang)}
             </button>
           ))}
         </div>
@@ -163,7 +168,7 @@ export function MyVideos({
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                   <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs text-zinc-200">
                     <span className="font-mono tabular-nums">
-                      {fmtSpec.shortName} · {video.duration}s · {video.aspectRatio}
+                      {localizeFormat(fmtSpec, lang).shortName} · {video.duration}s · {video.aspectRatio}
                     </span>
                     <span className="font-semibold text-[#FACC15] font-mono tabular-nums">
                       {video.price}
@@ -180,14 +185,14 @@ export function MyVideos({
                         onChange={(e) =>
                           onUpdateStatus(video.id, e.target.value as SavedVideoStatus)
                         }
-                        aria-label={`Trạng thái video ${video.productName}`}
+                        aria-label={tr(`Trạng thái video ${video.productName}`, `Status for ${video.productName}`)}
                         className={`rounded-md border border-[#2D2D3D] bg-[#111117] px-2 py-0.5 text-xs font-semibold focus:border-[#7C3AED] focus:outline-none cursor-pointer ${getStatusColor(
                           video.status
                         )}`}
                       >
                         {STATUS_OPTIONS.map((opt) => (
                           <option key={opt} value={opt} className="text-white bg-[#16161C]">
-                            {opt}
+                            {localizeStatus(opt, lang)}
                           </option>
                         ))}
                       </select>
@@ -197,7 +202,7 @@ export function MyVideos({
                       {video.productName}
                     </h2>
                     <p className="mt-1 text-xs text-zinc-400">
-                      MC: {video.avatarName} · {video.voice}
+                      {tr("MC:", "Host:")} {video.avatarName} · {localizeVoice(video.voice, lang)}
                     </p>
                   </div>
 
@@ -226,7 +231,7 @@ export function MyVideos({
                     <button
                       type="button"
                       onClick={() => onDeleteVideo(video.id)}
-                      aria-label="Xóa video"
+                      aria-label={tr("Xóa video", "Delete video")}
                       className="rounded-xl border border-[#2E2E3D] p-2 text-zinc-400 hover:border-red-500/50 hover:text-red-400 cursor-pointer"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -250,8 +255,8 @@ export function MyVideos({
             <div className="flex items-start justify-between gap-4 border-b border-[#252532] pb-4">
               <div>
                 <p className="text-xs font-semibold text-[#EC4899]">
-                  {getVideoFormatSpec(previewVideo.style).name} · {previewVideo.createdAt} ·{" "}
-                  {previewVideo.status}
+                  {localizeFormat(getVideoFormatSpec(previewVideo.style), lang).name} · {previewVideo.createdAt} ·{" "}
+                  {localizeStatus(previewVideo.status, lang)}
                 </p>
                 <h2 className="mt-1 text-lg font-bold text-white">
                   {previewVideo.productName}
@@ -261,7 +266,7 @@ export function MyVideos({
                 type="button"
                 onClick={() => setPreviewVideo(null)}
                 className="rounded-lg p-1.5 text-zinc-400 hover:bg-[#232330] hover:text-white cursor-pointer"
-                aria-label="Đóng"
+                aria-label={tr("Đóng", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -294,7 +299,9 @@ export function MyVideos({
 
               <div className="lg:col-span-7 space-y-4">
                 <div className="space-y-2.5">
-                  <h3 className="text-sm font-bold text-white">Kịch bản từng cảnh</h3>
+                  <h3 className="text-sm font-bold text-white">
+                    {tr("Kịch bản từng cảnh", "Scene-by-Scene Script")}
+                  </h3>
                   {previewVideo.scenes.map((sc, i) => (
                     <button
                       key={sc.id}
@@ -311,7 +318,7 @@ export function MyVideos({
                           {sc.timeRange}
                         </span>
                         <span className="font-bold text-white">
-                          Cảnh {i + 1}: {sc.label}
+                          {tr("Cảnh", "Scene")} {i + 1}: {sc.label}
                         </span>
                       </div>
                       <p className="text-sm text-zinc-200 leading-relaxed">{sc.dialogue}</p>
@@ -320,7 +327,9 @@ export function MyVideos({
                 </div>
 
                 <div className="rounded-xl border border-[#262634] bg-[#101016] p-3.5 space-y-1.5">
-                  <h3 className="text-xs font-bold text-zinc-300">Caption & Hashtag</h3>
+                  <h3 className="text-xs font-bold text-zinc-300">
+                    {tr("Caption & Hashtag", "Caption & Hashtags")}
+                  </h3>
                   <p className="whitespace-pre-line text-xs text-zinc-300 leading-relaxed">
                     {previewVideo.caption}
                   </p>
@@ -337,7 +346,7 @@ export function MyVideos({
                 onClick={() => setPreviewVideo(null)}
                 className="rounded-xl border border-[#2F2F3E] px-4 py-2 text-sm font-semibold text-zinc-300 hover:text-white cursor-pointer"
               >
-                Đóng
+                {tr("Đóng", "Close")}
               </button>
               <button
                 type="button"
@@ -348,7 +357,7 @@ export function MyVideos({
                 }}
                 className="rounded-xl bg-[#FACC15] px-5 py-2 text-sm font-bold text-[#0F0F0F] hover:bg-[#FDE047] cursor-pointer"
               >
-                Mở Trong Trình Tạo Video
+                {tr("Mở Trong Trình Tạo Video", "Open in Video Studio")}
               </button>
             </div>
           </div>

@@ -4,6 +4,11 @@ import type { IdeaCategory, IdeaProduct } from "../types";
 import { IDEA_PRODUCTS, getVideoFormatSpec, isEditorialFormat } from "../data/mockData";
 import { ProductVisual } from "./VisualAsset";
 import { useLanguage } from "../i18n/LanguageContext";
+import {
+  localizeCategory,
+  localizeFormat,
+  localizeIdeaProduct,
+} from "../i18n/localizedLabels";
 
 interface IdeaLibraryProps {
   onUseProduct: (idea: IdeaProduct) => void;
@@ -22,7 +27,7 @@ const CATEGORIES: IdeaCategory[] = [
 ];
 
 export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<IdeaCategory>("Tất cả");
 
   const filteredProducts =
@@ -56,7 +61,7 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
         <div
           className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-xl border border-[#252532] bg-[#14141A] p-1"
           role="tablist"
-          aria-label="Lọc danh mục ý tưởng"
+          aria-label={tr("Lọc danh mục ý tưởng", "Filter idea categories")}
         >
           {CATEGORIES.map((cat) => {
             const active = selectedCategory === cat;
@@ -73,7 +78,7 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                     : "text-zinc-400 hover:text-white"
                 }`}
               >
-                {cat}
+                {localizeCategory(cat, lang)}
               </button>
             );
           })}
@@ -84,6 +89,8 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
         {filteredProducts.map((item) => {
           const formatSpec = getVideoFormatSpec(item.format || "affiliate");
+          const locFmt = localizeFormat(formatSpec, lang);
+          const locIdea = localizeIdeaProduct(item, lang);
           const editorial = isEditorialFormat(item.format || "affiliate");
           return (
             <article
@@ -95,8 +102,8 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                   imageUrl={item.imageUrl}
                   artVariant={item.artVariant}
                   accentHex={item.accentHex}
-                  alt={item.name}
-                  label={formatSpec.shortName}
+                  alt={locIdea.name}
+                  label={locFmt.shortName}
                   className="h-full w-full transition-transform duration-300 group-hover:scale-105"
                 />
               </div>
@@ -105,7 +112,7 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                 <div>
                   <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
                     <span className="truncate">
-                      {formatSpec.shortName} · {item.category}
+                      {locFmt.shortName} · {localizeCategory(item.category, lang)}
                     </span>
                     <span className="inline-flex items-center gap-1 tabular-nums text-zinc-300 shrink-0">
                       <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#FACC15]" />
@@ -114,12 +121,12 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                   </div>
 
                   <h2 className="mt-1.5 text-sm font-bold leading-snug text-white line-clamp-2">
-                    {item.name}
+                    {locIdea.name}
                   </h2>
 
                   <div className="mt-3 flex items-baseline gap-2">
                     <span className="font-mono text-sm font-bold text-[#FACC15] tabular-nums">
-                      {item.price}
+                      {locIdea.price}
                     </span>
                     {item.originalPrice && (
                       <span className="font-mono text-xs text-zinc-500 line-through tabular-nums">
@@ -132,12 +139,12 @@ export function IdeaLibrary({ onUseProduct }: IdeaLibraryProps) {
                     <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 tabular-nums">
                       <TrendingUp className="h-3.5 w-3.5" />
                       {editorial
-                        ? `${item.commissionRate} · ${item.commissionAmount}`
-                        : `Hoa hồng ${item.commissionRate} (${item.commissionAmount})`}
+                        ? `${locIdea.commissionRate} · ${locIdea.commissionAmount}`
+                        : `${tr("Hoa hồng", "Comm.")} ${locIdea.commissionRate} (${locIdea.commissionAmount})`}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums">
-                      {editorial ? item.soldCount : `Đã bán ${item.soldCount}`}
+                      {editorial ? locIdea.soldCount : `${tr("Đã bán", "Sold")} ${locIdea.soldCount}`}
                     </span>
                   </div>
                 </div>

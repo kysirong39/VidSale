@@ -22,6 +22,7 @@ import {
 } from "../utils/clientApi";
 import { AvatarVisual } from "./VisualAsset";
 import { useLanguage } from "../i18n/LanguageContext";
+import { localizeAvatarDescription, localizeVoice } from "../i18n/localizedLabels";
 
 interface AvatarSelectorProps {
   avatars: AIAvatar[];
@@ -53,7 +54,7 @@ export function AvatarSelector({
   onBack,
   onNext,
 }: AvatarSelectorProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [testingVoice, setTestingVoice] = useState(false);
   const [isPlayingSample, setIsPlayingSample] = useState(false);
@@ -64,10 +65,10 @@ export function AvatarSelector({
   const [customName, setCustomName] = useState("");
   const [customAge, setCustomAge] = useState("25");
   const [customGender, setCustomGender] = useState<"Nữ" | "Nam">("Nữ");
-  const [customHair, setCustomHair] = useState("Tóc bob ngang vai");
-  const [customOutfit, setCustomOutfit] = useState("Áo blazer năng động");
-  const [customExpression, setCustomExpression] = useState("Tươi tắn, tự tin");
-  const [customVibe, setCustomVibe] = useState("Review gần gũi, dễ chốt đơn");
+  const [customHair, setCustomHair] = useState("");
+  const [customOutfit, setCustomOutfit] = useState("");
+  const [customExpression, setCustomExpression] = useState("");
+  const [customVibe, setCustomVibe] = useState("");
 
   const handleSelectAvatar = (avatar: AIAvatar) => {
     onChange({
@@ -125,7 +126,9 @@ export function AvatarSelector({
         audio.onended = () => setIsPlayingSample(false);
         audio.onerror = () => {
           setIsPlayingSample(false);
-          setVoiceError("Trình duyệt không thể phát tệp âm thanh mẫu.");
+          setVoiceError(
+            tr("Trình duyệt không thể phát tệp âm thanh mẫu.", "Browser could not play sample audio.")
+          );
         };
         setIsPlayingSample(true);
         await audio.play();
@@ -142,11 +145,16 @@ export function AvatarSelector({
       } else {
         const errMsg = !apiRes.ok ? apiRes.error : apiRes.data.error;
         throw new Error(
-          errMsg || "Trình duyệt chưa hỗ trợ giọng đọc trực tiếp."
+          errMsg ||
+            tr(
+              "Trình duyệt chưa hỗ trợ giọng đọc trực tiếp.",
+              "Browser does not support direct speech synthesis."
+            )
         );
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Lỗi nghe thử giọng đọc.";
+      const message =
+        err instanceof Error ? err.message : tr("Lỗi nghe thử giọng đọc.", "Voice preview failed.");
       setVoiceError(message);
       setIsPlayingSample(false);
     } finally {
@@ -159,12 +167,16 @@ export function AvatarSelector({
     if (!customName.trim()) return;
     const defaultVoice: VoiceOption =
       customGender === "Nữ" ? "Giọng Nữ Miền Bắc" : "Giọng Nam Miền Bắc";
+    const resolvedVibe =
+      customVibe.trim() || tr("Review gần gũi, dễ chốt đơn", "Relatable, conversion-focused");
+    const resolvedExpression =
+      customExpression.trim() || tr("Tươi tắn, tự tin", "Warm & confident");
     const newAvatar: AIAvatar = {
       id: `custom-${Date.now()}`,
       name: customName.trim(),
       age: Math.max(18, Math.min(60, Number(customAge) || 25)),
       gender: customGender,
-      description: `${customVibe} · ${customExpression}`,
+      description: `${resolvedVibe} · ${resolvedExpression}`,
       voice: defaultVoice,
       isCustom: true,
       artStyle: {
@@ -246,10 +258,10 @@ export function AvatarSelector({
                   </span>
                 </div>
                 <p className="mt-0.5 text-xs text-zinc-400 line-clamp-1">
-                  {avatar.description}
+                  {localizeAvatarDescription(avatar, lang)}
                 </p>
                 <p className="mt-1.5 text-xs font-medium text-[#EC4899] truncate">
-                  {avatar.voice}
+                  {localizeVoice(avatar.voice, lang)}
                 </p>
               </div>
 
@@ -311,7 +323,7 @@ export function AvatarSelector({
                       : "border-[#282836] bg-[#111117] text-zinc-400 hover:border-[#3D3D52] hover:text-white"
                   }`}
                 >
-                  {v}
+                  {localizeVoice(v, lang)}
                 </button>
               );
             })}
@@ -383,13 +395,13 @@ export function AvatarSelector({
           <div className="w-full max-w-lg rounded-2xl border border-[#2E2E3D] bg-[#16161E] p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#252532] pb-4">
               <h2 id="create-avatar-title" className="text-lg font-bold text-white">
-                Tạo Nhân Vật AI Riêng Của Bạn
+                {tr("Tạo Nhân Vật AI Riêng Của Bạn", "Create Your Custom AI Host")}
               </h2>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
                 className="rounded-lg p-1.5 text-zinc-400 hover:bg-[#23232F] hover:text-white cursor-pointer"
-                aria-label="Đóng"
+                aria-label={tr("Đóng", "Close")}
               >
                 <X className="h-5 w-5" />
               </button>
@@ -399,20 +411,20 @@ export function AvatarSelector({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Tên nhân vật
+                    {tr("Tên nhân vật", "Host Name")}
                   </label>
                   <input
                     type="text"
                     required
                     value={customName}
                     onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="VD: Gia Hân, Hoàng Nam..."
+                    placeholder={tr("VD: Gia Hân, Hoàng Nam...", "e.g. Sophia, Liam...")}
                     className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Tuổi
+                    {tr("Tuổi", "Age")}
                   </label>
                   <input
                     type="number"
@@ -428,25 +440,26 @@ export function AvatarSelector({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Giới tính
+                    {tr("Giới tính", "Gender")}
                   </label>
                   <select
                     value={customGender}
                     onChange={(e) => setCustomGender(e.target.value as "Nữ" | "Nam")}
                     className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   >
-                    <option value="Nữ">Nữ</option>
-                    <option value="Nam">Nam</option>
+                    <option value="Nữ">{tr("Nữ", "Female")}</option>
+                    <option value="Nam">{tr("Nam", "Male")}</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Kiểu tóc
+                    {tr("Kiểu tóc", "Hairstyle")}
                   </label>
                   <input
                     type="text"
                     value={customHair}
                     onChange={(e) => setCustomHair(e.target.value)}
+                    placeholder={tr("Tóc bob ngang vai", "Shoulder-length bob")}
                     className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   />
                 </div>
@@ -455,23 +468,25 @@ export function AvatarSelector({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Trang phục
+                    {tr("Trang phục", "Outfit")}
                   </label>
                   <input
                     type="text"
                     value={customOutfit}
                     onChange={(e) => setCustomOutfit(e.target.value)}
+                    placeholder={tr("Áo blazer năng động", "Smart casual blazer")}
                     className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                    Biểu cảm
+                    {tr("Biểu cảm", "Expression")}
                   </label>
                   <input
                     type="text"
                     value={customExpression}
                     onChange={(e) => setCustomExpression(e.target.value)}
+                    placeholder={tr("Tươi tắn, tự tin", "Warm & confident")}
                     className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                   />
                 </div>
@@ -479,12 +494,13 @@ export function AvatarSelector({
 
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  Phong cách
+                  {tr("Phong cách", "Hosting Style")}
                 </label>
                 <input
                   type="text"
                   value={customVibe}
                   onChange={(e) => setCustomVibe(e.target.value)}
+                  placeholder={tr("Review gần gũi, dễ chốt đơn", "Relatable, conversion-focused")}
                   className="w-full rounded-xl border border-[#2F2F3E] bg-[#0F0F13] px-3.5 py-2.5 text-sm text-white focus:border-[#7C3AED] focus:outline-none"
                 />
               </div>
@@ -495,13 +511,13 @@ export function AvatarSelector({
                   onClick={() => setShowCreateModal(false)}
                   className="rounded-xl border border-[#2F2F3E] px-4 py-2.5 text-sm font-medium text-zinc-300 hover:text-white cursor-pointer"
                 >
-                  Hủy
+                  {tr("Hủy", "Cancel")}
                 </button>
                 <button
                   type="submit"
                   className="rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] px-5 py-2.5 text-sm font-bold text-white hover:brightness-110 cursor-pointer"
                 >
-                  Lưu Nhân Vật
+                  {tr("Lưu Nhân Vật", "Save Host")}
                 </button>
               </div>
             </form>

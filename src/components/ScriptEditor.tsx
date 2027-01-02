@@ -23,6 +23,7 @@ import type {
 import { getVideoFormatSpec, isEditorialFormat } from "../data/mockData";
 import { ProductVisual } from "./VisualAsset";
 import { useLanguage } from "../i18n/LanguageContext";
+import { localizeFormat, localizeVoice } from "../i18n/localizedLabels";
 
 interface ScriptEditorProps {
   product: ProductInfo;
@@ -95,7 +96,7 @@ export function ScriptEditor({
   onBack,
   onStartNewVideo,
 }: ScriptEditorProps) {
-  const { tr } = useLanguage();
+  const { lang, tr } = useLanguage();
   const [copiedCaption, setCopiedCaption] = useState(false);
   const [activeEditorTab, setActiveEditorTab] = useState<"scenes" | "caption">("scenes");
 
@@ -142,7 +143,7 @@ export function ScriptEditor({
               {product.name}
             </h1>
             <p className="mt-1 text-xs text-zinc-400 tabular-nums">
-              {formatSpec.shortName} · {styleConfig.duration}s · {styleConfig.aspectRatio} ·{" "}
+              {localizeFormat(formatSpec, lang).shortName} · {styleConfig.duration}s · {styleConfig.aspectRatio} ·{" "}
               {avatar.name} · {tr("Đọc ~", "Speech ~")}{totalEstSeconds}s
             </p>
           </div>
@@ -323,7 +324,7 @@ export function ScriptEditor({
                       {pace.words} {tr("từ", "w")} · ~{pace.seconds}s
                     </span>
                     <select
-                      aria-label={`Giọng đọc cho cảnh ${idx + 1}`}
+                      aria-label={tr(`Giọng đọc cho cảnh ${idx + 1}`, `Voice for scene ${idx + 1}`)}
                       value={scene.voice || voice}
                       onChange={(e) =>
                         updateScene(idx, { voice: e.target.value as VoiceOption })
@@ -332,7 +333,7 @@ export function ScriptEditor({
                     >
                       {VOICE_OPTIONS.map((v) => (
                         <option key={v} value={v}>
-                          {v}
+                          {localizeVoice(v, lang)}
                         </option>
                       ))}
                     </select>
@@ -381,7 +382,7 @@ export function ScriptEditor({
                     </div>
                     {!scene.isUserRealClip && (
                       <select
-                        aria-label={`Đổi ảnh cho cảnh ${idx + 1}`}
+                        aria-label={tr(`Đổi ảnh cho cảnh ${idx + 1}`, `Change image for scene ${idx + 1}`)}
                         value={scene.imageId}
                         onChange={(e) => updateScene(idx, { imageId: e.target.value })}
                         className="flex-1 sm:flex-none sm:w-full rounded-lg border border-[#2C2C3E] bg-[#101016] px-1.5 py-1 text-[11px] text-zinc-300 focus:border-[#7C3AED] focus:outline-none cursor-pointer"
